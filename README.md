@@ -66,6 +66,18 @@ pip install -e ".[latex]"
 pip install pypandoc_binary
 ```
 
+### 知乎专栏等 JS 挑战站点（可选 browser extra）
+
+知乎专栏（`zhuanlan.zhihu.com`）对纯 HTTP 客户端返回 403 反爬挑战页，需要无头浏览器渲染。Playwright 为可选依赖：
+
+```bash
+pip install -e ".[browser]"   # uv tool 安装见 docs/OPERATIONS.md（不支持 --extra，用 --with）
+```
+
+有系统 Google Chrome 时无需 `playwright install chromium`。缺失时工具报错并给出安装指引。
+
+**部署、升级与排障的实操手册（uv tool 用户级安装注意事项、例行升级流程）见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。**
+
 ### 开发者：启用本地提交门禁
 
 克隆后执行一次（hooksPath 不随仓库分发，新 clone 默认静默无门禁）：
@@ -98,8 +110,9 @@ arxiv2md-beta convert 2501.11120 --no-images
 # 本地 HTML 文件（如 Science.org、IEEE 等保存的论文）
 arxiv2md-beta convert ./paper.html -o ./out
 
-# 微信公众号文章 / 任意博客页（URL 判别路由，输出 <slug>/index.md + images/）
+# 微信公众号文章 / 知乎专栏 / 任意博客页（URL 判别路由，输出 <slug>/index.md + images/）
 arxiv2md-beta convert "https://mp.weixin.qq.com/s/o-fWqG46Tw_4BgZKoPxf9w" -o ./blogs
+arxiv2md-beta convert "https://zhuanlan.zhihu.com/p/2065227313973825752" -o ./blogs  # 需 browser extra
 arxiv2md-beta convert "https://people.idsia.ch/~juergen/recursive-self-improvement.html" -o ./blogs
 
 # 批量：ids.txt 每行一个 ID/URL/本地路径（# 开头与空行忽略）

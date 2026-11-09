@@ -29,6 +29,12 @@ latex = [
     "pypandoc>=1.12",
     "TexSoup>=0.3.0",
 ]
+browser = [
+    # JS-challenge sites (Zhihu zhuanlan): headless Chrome rendering via
+    # Playwright. Uses the system Chrome when present, else run
+    # `playwright install chromium` for the bundled browser.
+    "playwright>=1.40",
+]
 
 [project.scripts]
 arxiv2md-beta = "arxiv2md_beta.cli:main"

@@ -164,6 +164,8 @@ pip install -e ".[latex]"
 pip install -e ".[dev]"
 ```
 
+> 部署/升级/排障（uv tool 用户级 editable 安装、`--with` 清单、知乎浏览器渲染依赖）见 `docs/OPERATIONS.md`——改依赖后用户级环境不会自动跟进，需按其「例行升级流程」重装。
+
 ### 系统依赖
 
 - **PDF 转 PNG**: 需要 `poppler-utils`

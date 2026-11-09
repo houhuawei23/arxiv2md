@@ -1,5 +1,9 @@
 """Web article ingestion: WeChat official account articles + generic blog pages.
 
+Zhihu column articles (``zhuanlan.zhihu.com``) share this module via a
+dedicated extractor (see :func:`_extract_zhihu`) and a browser-rendered
+fetch path (:mod:`arxiv2md_beta.ingestion.browser`).
+
 Blog-style output contract (unlike the paper-oriented ingestion paths, this
 family intentionally does **not** run the paper persist tail — no paper.yml,
 no sidecars, no PDF):
@@ -30,6 +34,7 @@ from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.query.web_urls import (
     WEB_WECHAT,
+    WEB_ZHIHU,
     WebQuery,
     identity_for_web_url,
     slugify_web_title,
@@ -96,6 +101,8 @@ async def ingest_web_article(params: ConvertParams, query: WebQuery, base_output
 
 
 async def _fetch_page(query: WebQuery) -> str:
+    if query.kind == WEB_ZHIHU:
+        return await _fetch_zhihu_page(query)
     await acquire_rate_slot()
     try:
         async with http_request_slot():
@@ -112,12 +119,41 @@ async def _fetch_page(query: WebQuery) -> str:
     return resp.text
 
 
+async def _fetch_zhihu_page(query: WebQuery) -> str:
+    """Fetch a Zhihu column article.
+
+    Zhihu answers plain HTTP clients with a 403 ``zse-ck`` v4 JS challenge,
+    so the primary path renders the page in headless Chrome (Playwright).
+    A plain fetch is still attempted first: it is one cheap request and
+    future-proofing in case Zhihu ever relaxes the challenge.
+    """
+    await acquire_rate_slot()
+    try:
+        async with http_request_slot():
+            resp = await get_http_client().get(
+                query.url, headers={"User-Agent": _CHROME_UA, "Accept-Language": "zh-CN,zh;q=0.9"}
+            )
+    except Exception as exc:
+        raise NetworkError(f"Failed to fetch {query.url}: {exc}") from exc
+    if resp.status_code == 404:
+        raise NonRetryableNetworkError(f"Page not found: {query.url}", status_code=404)
+    if resp.status_code < 400 and "Post-RichText" in resp.text:
+        return resp.text
+
+    logger.info("[web] Zhihu challenge hit (HTTP {}); rendering in headless browser", resp.status_code)
+    from arxiv2md_beta.ingestion.browser import render_page
+
+    return await asyncio.to_thread(render_page, query.url)
+
+
 # ── Extraction ───────────────────────────────────────────────────────
 
 
 def _extract_article(html: str, query: WebQuery) -> WebArticle:
     if query.kind == WEB_WECHAT:
         return _extract_wechat(html, query.url)
+    if query.kind == WEB_ZHIHU:
+        return _extract_zhihu(html, query.url)
     return _extract_generic_page(html, query.url)
 
 
@@ -153,6 +189,114 @@ def _extract_wechat(html: str, url: str) -> WebArticle:
 
     markdown = _soup_to_markdown(root)
     return WebArticle(title=title, markdown=markdown, account=account, author=author, date=date, source_url=url)
+
+
+def _extract_zhihu(html: str, url: str) -> WebArticle:
+    """Extract a Zhihu column article (zhuanlan.zhihu.com) into Markdown.
+
+    Zhihu-specific markup handled here:
+    - equations: browser-rendered DOM holds ``span.ztext-math[data-eeimg]``
+      with the LaTeX in ``data-tex``; SSR/initial-data holds
+      ``img[eeimg] src=".../equation?tex=..."``. Both are restored to
+      ``$tex$`` (inline) / ``$$tex$$`` (display, ``eeimg/data-eeimg="2"``);
+    - ``link.zhihu.com/?target=<pct-encoded>`` redirect links → decoded
+      target; ``zhida.zhihu.com/search`` entity-popups → unwrapped to text;
+    - body images: ``data-original``/``data-actualsrc`` hold full-resolution
+      sources, ``srcset`` variants are dropped;
+    - zero-width characters (U+200B etc., sprinkled through Zhihu markup)
+      are stripped from metadata and body.
+    """
+    soup = BeautifulSoup(html, "lxml")
+
+    title = _text_of(soup, "h1.Post-Title") or _meta_of(soup, "og:title") or _title_tag(soup) or url
+    author = _text_of(soup, ".AuthorInfo-name") or _meta_of(soup, "og:article:author")
+    date = _normalize_date(_text_of(soup, ".ContentItem-time"))
+
+    # The content div proper (Post-RichText) excludes the auto-generated TOC
+    # card that lives in the surrounding Post-RichTextContainer.
+    root = (
+        soup.select_one(".RichText.Post-RichText")
+        or soup.select_one(".Post-RichTextContainer .RichText")
+        or soup.select_one(".Post-RichTextContainer")
+        or soup.select_one(".RichText")
+    )
+    if root is None:
+        raise IngestionError(
+            f"Zhihu article body (.RichText.Post-RichText) not found on {url} — "
+            "the link may be a Q&A page, a deleted article, or an anti-crawler verification page"
+        )
+    for tag in root.find_all(["script", "style", "svg", "button"]):
+        tag.decompose()
+
+    _zhihu_clean_links(root)
+    math_segments = _zhihu_equations_to_math(root)
+
+    for img in root.find_all("img"):
+        src = img.get("data-original") or img.get("data-actualsrc") or img.get("src") or ""
+        img.attrs = {"src": _absolutize(src, url)}
+
+    markdown = _soup_to_markdown(root)
+    # Math went through conversion as placeholders so markdownify's escaping
+    # (`_` → `\_`, `*` → `\*`) cannot corrupt LaTeX inside $…$/$$…$$.
+    # Restore high indices first: "-1" is a prefix of "-10" and would corrupt
+    # the tail into stray digits if replaced first.
+    for i in sorted(range(len(math_segments)), reverse=True):
+        markdown = markdown.replace(f"ZHIHU-MATH-PLACEHOLDER-{i}", math_segments[i])
+    markdown = _strip_zero_width(markdown)
+    return WebArticle(
+        title=_strip_zero_width(title),
+        markdown=markdown,
+        author=_strip_zero_width(author),
+        date=date,
+        source_url=url,
+    )
+
+
+def _zhihu_clean_links(root) -> None:
+    """Normalize Zhihu link wrappers: decode redirects, unwrap entity popups."""
+    for a in root.find_all("a"):
+        href = a.get("href") or ""
+        if "zhida.zhihu.com" in href:
+            a.unwrap()  # entity-search popup link — keep the term as plain text
+            continue
+        if "link.zhihu.com" in href:
+            target = parse_qs(urlparse(href).query).get("target", [""])[0]
+            if target:
+                a["href"] = target
+
+
+def _zhihu_equations_to_math(root) -> list[str]:
+    """Replace Zhihu equation nodes with placeholders; return the math strings.
+
+    Two markup generations exist: browser-rendered ``span.ztext-math``
+    (MathJax shell, LaTeX in ``data-tex``) and SSR ``img[eeimg]`` (``data-tex``
+    or ``alt``). Display equations (``eeimg/data-eeimg="2"``) become ``$$…$$``.
+    Placeholders (restored post-markdownify by the caller) keep LaTeX away
+    from markdownify's escaping, which would mangle ``_`` and ``*``.
+    """
+    math_segments: list[str] = []
+    for el in root.find_all(["span", "img"]):
+        is_span_math = el.name == "span" and "ztext-math" in (el.get("class") or [])
+        is_img_math = el.name == "img" and el.get("eeimg") is not None
+        if not (is_span_math or is_img_math):
+            continue
+        if el.find_parent(class_="ztext-math") is not None:
+            continue  # shell inside an outer math span — replaced wholesale below
+        tex = (el.get("data-tex") or el.get("alt") or "").strip()
+        if not tex:
+            continue
+        display = el.get("data-eeimg") == "2" or el.get("eeimg") == "2"
+        math_segments.append(f"$$ {tex} $$" if display else f"${tex}$")
+        el.replace_with(f"ZHIHU-MATH-PLACEHOLDER-{len(math_segments) - 1}")
+    return math_segments
+
+
+_ZERO_WIDTH_RE = re.compile("[\u200b\u2060\ufeff]")
+
+
+def _strip_zero_width(text: str) -> str:
+    """Drop zero-width characters Zhihu sprinkles into metadata and body."""
+    return _ZERO_WIDTH_RE.sub("", text)
 
 
 def _extract_generic_page(html: str, url: str) -> WebArticle:

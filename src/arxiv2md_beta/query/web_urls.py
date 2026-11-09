@@ -1,9 +1,10 @@
-"""Web article URL detection and parsing (WeChat official accounts + generic blog pages).
+"""Web article URL detection and parsing (WeChat / Zhihu + generic blog pages).
 
-The convert router treats two kinds of remote non-arXiv URLs as "web article"
-sources: ``mp.weixin.qq.com`` article links and any other ``http(s)`` page.
-Detection is a pure function so the router stays cheap and the classification
-is unit-testable without network access.
+The convert router treats remote non-arXiv URLs as "web article" sources:
+``mp.weixin.qq.com`` article links, Zhihu column articles
+(``zhuanlan.zhihu.com``), and any other ``http(s)`` page. Detection is a pure
+function so the router stays cheap and the classification is unit-testable
+without network access.
 """
 
 from __future__ import annotations
@@ -15,9 +16,10 @@ from urllib.parse import urldefrag
 from arxiv2md_beta.exceptions import UserInputError
 
 WEB_WECHAT = "wechat"
+WEB_ZHIHU = "zhihu"
 WEB_PAGE = "webpage"
 
-_KINDS = (WEB_WECHAT, WEB_PAGE)
+_KINDS = (WEB_WECHAT, WEB_ZHIHU, WEB_PAGE)
 
 
 @dataclass(frozen=True)
@@ -25,7 +27,7 @@ class WebQuery:
     """Parsed web-article input (the web analogue of LocalHtmlQuery)."""
 
     url: str
-    kind: str  # WEB_WECHAT or WEB_PAGE
+    kind: str  # WEB_WECHAT, WEB_ZHIHU or WEB_PAGE
 
 
 def detect_web_source(input_text: str) -> str | None:
@@ -33,9 +35,9 @@ def detect_web_source(input_text: str) -> str | None:
 
     Only absolute ``http(s)`` URLs are candidates. arXiv links are excluded so
     the existing arXiv specs keep priority; anything else remote (WeChat
-    ``mp.weixin.qq.com`` article links first, then generic pages) becomes a
-    web-article source. Local paths / bare IDs return None and are handled by
-    the pre-existing routing logic.
+    ``mp.weixin.qq.com`` article links, Zhihu column articles, then generic
+    pages) becomes a web-article source. Local paths / bare IDs return None
+    and are handled by the pre-existing routing logic.
     """
     text = input_text.strip()
     if not text.startswith(("http://", "https://")):
@@ -47,6 +49,8 @@ def detect_web_source(input_text: str) -> str | None:
         return None
     if host == "mp.weixin.qq.com" or host.endswith(".mp.weixin.qq.com"):
         return WEB_WECHAT
+    if host == "zhuanlan.zhihu.com" or host.endswith(".zhuanlan.zhihu.com"):
+        return WEB_ZHIHU
     return WEB_PAGE
 
 
@@ -102,6 +106,7 @@ def _host_of(url: str) -> str | None:
 __all__ = [
     "WEB_PAGE",
     "WEB_WECHAT",
+    "WEB_ZHIHU",
     "WebQuery",
     "detect_web_source",
     "identity_for_web_url",

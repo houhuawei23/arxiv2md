@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Web article ingestion（2026-11-08：微信公众号 + 通用博客页 → 博客风格 Markdown 目录）。
 
+### Added（2026-11-09：知乎专栏 zhuanlan.zhihu.com 支持）
+
+知乎专栏文章 URL → 博客风格 Markdown。以 `zhuanlan.zhihu.com/p/2065227313973825752`《自进化（Self-evolving／RSI），一篇就够了》端到端实测驱动（5.2s，16 图全本地化，31 行内 + 3 独立公式）：
+
+- **路由**（`query/web_urls.py`）：`zhuanlan.zhihu.com` → 新 kind `zhihu`；`www.zhihu.com` Q&A/pin 等仍走通用 `webpage`。
+- **抓取**（`ingestion/web.py::_fetch_zhihu_page` + 新模块 `ingestion/browser.py`）：知乎对纯 HTTP 客户端返回 403 `zse-ck` v4 JS 挑战页，先试一次普通抓取（404 直接判死），未拿到正文则降级 Playwright 无头浏览器渲染（系统 Chrome `channel="chrome"`，无则回退 bundled Chromium；challenge 页自种 Cookie 后等待 `h1.Post-Title/.Post-RichTextContainer` 出现）。Playwright 为可选依赖（uv tool 安装：`uv tool install --force --editable --with playwright <repo>`；pip：`pip install 'arxiv2md-beta[browser]'`），缺失时给出可操作的报错——注意 `uv tool install` 不支持 `--extra`，需用 `--with`。
+- **抽取**（`_extract_zhihu`）：正文取 `.RichText.Post-RichText`（外层 `Post-RichTextContainer` 含自动生成目录卡片，排除）；公式两代 markup 都还原——渲染态 `span.ztext-math[data-eeimg]`（MathJax 壳，LaTeX 在 `data-tex`）与 SSR 态 `img[eeimg]`（`data-tex`/`alt`）→ 行内 `$tex$`、独立 `$$tex$$`（`eeimg/data-eeimg="2"`）；`link.zhihu.com/?target=` 跳转链接解码为真实 URL，`zhida.zhihu.com/search` 词条弹窗链接解包为纯文本；图片取 `data-original`/`data-actualsrc` 原图并丢弃 `srcset`；零宽字符（U+200B 等）从元数据与正文剥离。
+- **数学防转义**：公式经 `ZHIHU-MATH-PLACEHOLDER-{i}` 占位（markdownify 会把 `_`→`\_`、`*`→`\*` 破坏 LaTeX），转换后按序号**降序**还原（升序时 `-1` 是 `-10` 的前缀会咬掉尾巴，回归用例 12 公式覆盖）。
+- **测试**：`tests/test_web_ingestion.py` 16 → 30 用例（zhihu 路由检测、双代公式还原、链接解码/解包、零宽剥离、占位符碰撞回归、markdownify 不转义数学、403→浏览器降级 mock、正文缺失报错）。既有 3 failed + 12 pypandoc errors 与本次无关（stash 对照验证）。
+
 ### Fixed（2026-11-08：Wikipedia 页实测回归，web ingestion 抽取质量门控）
 
 以 `Recursive_self-improvement` 词条端到端实测驱动的 4 项修复（全部离线测试覆盖，`tests/test_web_ingestion.py` 24 用例）：

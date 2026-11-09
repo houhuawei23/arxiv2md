@@ -7,6 +7,7 @@ HTTP client boundary; extraction and layout are exercised on fixture HTML.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.query.web_urls import (
     WEB_PAGE,
     WEB_WECHAT,
+    WEB_ZHIHU,
     detect_web_source,
     identity_for_web_url,
     parse_web_input,
@@ -115,6 +117,13 @@ def test_detect_generic_webpage() -> None:
     assert detect_web_source("http://blog.example.com/post/1") == WEB_PAGE
 
 
+def test_detect_zhihu_url() -> None:
+    assert detect_web_source("https://zhuanlan.zhihu.com/p/2065227313973825752") == WEB_ZHIHU
+    assert detect_web_source("http://zhuanlan.zhihu.com/p/1") == WEB_ZHIHU
+    # Other zhihu hosts stay generic (Q&A/pin pages are not column articles).
+    assert detect_web_source("https://www.zhihu.com/question/123/answer/456") == WEB_PAGE
+
+
 def test_detect_excludes_arxiv_and_non_urls() -> None:
     assert detect_web_source("https://arxiv.org/abs/2401.12345") is None
     assert detect_web_source("2401.12345") is None
@@ -159,6 +168,107 @@ def test_extract_wechat_missing_js_content_raises() -> None:
     html = "<html><body><div id='other'>verify page</div></body></html>"
     with pytest.raises(IngestionError, match="js_content"):
         _extract_article(html, parse_web_input("https://mp.weixin.qq.com/s/abc"))
+
+
+# ── Zhihu extraction ─────────────────────────────────────────────────
+
+ZHIHU_HTML = """
+<html><head><title>自进化（Self-evolving／RSI），一篇就够了 - 知乎</title>
+<meta property="og:title" content="自进化（Self-evolving／RSI），一篇就够了">
+</head><body>
+<h1 class="Post-Title">自进化（Self-evolving／RSI），一篇就够了</h1>
+<div class="AuthorInfo"><span class="AuthorInfo-name"><a href="//www.zhihu.com/people/zhoujx4">周星星</a></span></div>
+<div class="ContentItem-time">发布于 2026-07-30 10:01・广东</div>
+<div class="Post-RichTextContainer"><div class="RichText ztext Post-RichText">
+  <p>agent 拿当前 harness <img eeimg="1" src="https://www.zhihu.com/equation?tex=H"
+     data-tex="H^{(i)}" alt="H^{(i)}"> 去解任务，产出结果。</p>
+  <p>对比上一版 <span class="ztext-math" data-eeimg="1" data-tex="x"><span></span>
+     <span><script type="math/tex;mode=inline">x</script>
+     <span class="math-holder">x</span></span></span>。</p>
+  <p>目标函数：
+  <span class="ztext-math" data-eeimg="2" data-tex="o^{(i)} = f(H^{(i)}) \\tag{1} "><span></span>
+     <span><script type="math/tex;mode=display">o^{(i)} = f(H^{(i)})</script>
+     <span class="math-holder">o^{(i)} = f(H^{(i)})</span></span></span></p>
+  <figure><img src="https://pic1.zhimg.com/v2-small_80.jpg" data-original="https://pic1.zhimg.com/v2-full_80.jpg"></figure>
+  <a href="https://link.zhihu.com/?target=https%3A//example.com/paper">原论文</a>
+  <a href="https://zhida.zhihu.com/search?q=RSI&zhida_source=entity">RSI</a>
+  <pre><code class="language-python">def f(): pass</code></pre>
+</div></div>
+</body></html>
+"""
+
+
+def test_extract_zhihu_metadata_and_math() -> None:
+    query = parse_web_input("https://zhuanlan.zhihu.com/p/2065227313973825752")
+    article = _extract_article(ZHIHU_HTML, query)
+    assert article.title == "自进化（Self-evolving／RSI），一篇就够了"
+    assert article.author == "周星星"
+    assert article.date == "2026-07-30"
+    assert "$H^{(i)}$" in article.markdown  # SSR img form: data-tex preferred over alt
+    assert "$x$" in article.markdown  # rendered span form (inline)
+    assert "$$ o^{(i)} = f(H^{(i)}) \\tag{1} $$" in article.markdown  # rendered span form (display)
+    assert "equation?tex" not in article.markdown  # raw equation imgs gone
+    assert "](https://example.com/paper)" in article.markdown  # link.zhihu.com decoded
+    assert "zhida.zhihu.com" not in article.markdown  # entity popups unwrapped to text
+    assert "RSI" in article.markdown
+    assert "](https://pic1.zhimg.com/v2-full_80.jpg)" in article.markdown  # data-original wins
+    assert "v2-small_80.jpg" not in article.markdown
+    assert "```python" in article.markdown
+
+
+def test_extract_zhihu_missing_body_raises() -> None:
+    html = "<html><body><div class='error'>验证</div></body></html>"
+    with pytest.raises(IngestionError, match="RichText"):
+        _extract_article(html, parse_web_input("https://zhuanlan.zhihu.com/p/1"))
+
+
+def test_extract_zhihu_many_equations_no_placeholder_collision() -> None:
+    # 12 inline equations: restoring placeholder "-1" before "-10"/"-11" would
+    # corrupt their tails into stray digits (e.g. "$H^{(i)}$0").
+    body = "".join(
+        f'<p>段落{i} <span class="ztext-math" data-eeimg="1" data-tex="E_{{{i}}}">'
+        f'<span><span class="math-holder">x</span></span></span>。</p>'
+        for i in range(12)
+    )
+    html = (
+        f'<html><body><h1 class="Post-Title">t</h1><div class="RichText ztext Post-RichText">{body}</div></body></html>'
+    )
+    article = _extract_article(html, parse_web_input("https://zhuanlan.zhihu.com/p/1"))
+    assert article.markdown.count("$E_{") == 12
+    assert "PLACEHOLDER" not in article.markdown
+    assert not re.search(r"\$\$?\s*\d", article.markdown)  # no digit tails after math
+
+
+def test_extract_zhihu_math_not_escaped_by_markdownify() -> None:
+    body = (
+        '<p>公式 <span class="ztext-math" data-eeimg="1" data-tex="a_1^* + b">'
+        '<span><span class="math-holder">x</span></span></span> 结束。</p>'
+    )
+    html = (
+        f'<html><body><h1 class="Post-Title">t</h1><div class="RichText ztext Post-RichText">{body}</div></body></html>'
+    )
+    article = _extract_article(html, parse_web_input("https://zhuanlan.zhihu.com/p/1"))
+    assert "$a_1^* + b$" in article.markdown  # `_`/`*` survive un-escaped
+    assert "\\_" not in article.markdown and "\\*" not in article.markdown
+
+
+def test_fetch_zhihu_page_falls_back_to_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    from dataclasses import dataclass
+
+    import arxiv2md_beta.ingestion.browser as browser_mod
+    import arxiv2md_beta.ingestion.web as web
+
+    @dataclass
+    class ChallengeResp:
+        status_code: int
+        text: str
+
+    monkeypatch_client(FakeClient({"https://zhuanlan.zhihu.com/p/42": ChallengeResp(403, "<html>challenge</html>")}))
+    rendered = "<html><h1 class='Post-Title'>t</h1></html>"
+    monkeypatch.setattr(browser_mod, "render_page", lambda url: rendered)
+    query = parse_web_input("https://zhuanlan.zhihu.com/p/42")
+    assert asyncio.run(web._fetch_zhihu_page(query)) == rendered
 
 
 # ── Generic page extraction ──────────────────────────────────────────
