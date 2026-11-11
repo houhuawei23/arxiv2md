@@ -142,14 +142,16 @@ def hello():
         assert len(doc.sections) >= 1
 
     def test_image_with_map(self):
-        """Images are resolved via image_map."""
+        """Images are resolved via an ImageResolver path map."""
         from pathlib import Path
+
+        from arxiv2md_beta.ir.resolvers import ImageResolver
 
         tex = r"""\documentclass{article}
 \begin{document}
 \includegraphics{fig1.pdf}
 \end{document}"""
-        builder = LaTeXBuilder(image_map={"fig1.pdf": Path("./images/fig1.png")})
+        builder = LaTeXBuilder(image_resolver=ImageResolver(path_map={"fig1.pdf": Path("./images/fig1.png")}))
         doc = builder.build(tex, arxiv_id="test")
         assert len(doc.sections) >= 1
 

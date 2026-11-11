@@ -16,6 +16,7 @@ from loguru import logger
 from arxiv2md_beta.exceptions import ParseError
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 from arxiv2md_beta.utils.atomic_io import atomic_write_text_sync
+from arxiv2md_beta.utils.text import dedupe_strings
 
 # Paths (relative to the serialized root) the user owns once present in a
 # saved paper.yml: ``paper-yml --update`` and re-conversions must never let
@@ -56,7 +57,10 @@ def save_paper_metadata(metadata: dict, paper_output_dir: Path) -> None:
         Output directory where paper.yml will be saved
     """
     try:
-        if not _metadata_to_paper_yml(metadata):
+        # Compute once: the emptiness check here and the serialization in
+        # write_paper_yml_file used to run _metadata_to_paper_yml twice.
+        fresh = _metadata_to_paper_yml(metadata)
+        if not fresh:
             logger.debug("No metadata to save, skipping paper.yml")
             return
         target = paper_output_dir / "paper.yml"
@@ -71,7 +75,7 @@ def save_paper_metadata(metadata: dict, paper_output_dir: Path) -> None:
                 merge_existing = load_paper_yml(target)
             except Exception as e:  # noqa: BLE001 - best-effort merge
                 logger.warning(f"Existing paper.yml unreadable, overwriting: {e}")
-        write_paper_yml_file(metadata, target, merge_existing=merge_existing)
+        write_paper_yml_file(metadata, target, merge_existing=merge_existing, fresh=fresh)
     except Exception as e:  # noqa: BLE001 - paper.yml is best-effort by design
         logger.warning(f"Failed to save paper.yml: {e}")
 
@@ -136,6 +140,7 @@ def write_paper_yml_file(
     *,
     merge_existing: dict | None = None,
     refresh: bool = False,
+    fresh: dict | None = None,
 ) -> None:
     """Serialize metadata to a ``paper.yml`` (or ``*.yml``) file at ``output_path``.
 
@@ -144,13 +149,19 @@ def write_paper_yml_file(
     migrated to schema v2 before merging. ``refresh`` additionally lets API
     values replace user-owned fields (audit5 S8 F3).
 
+    ``fresh`` lets a caller that already ran :func:`_metadata_to_paper_yml`
+    (``save_paper_metadata`` needs the result up front to decide whether
+    there is anything to save at all) pass it in instead of having the
+    serialization recomputed.
+
     The BibTeX entry lives in a sibling ``paper.bib`` (schema v2), never
     embedded in the YAML: an existing entry wins unless ``refresh`` (same
     user-owned rule ``paper.bibtex`` had in v1), otherwise the freshly
     generated one is written.
     """
     output_path = Path(output_path)
-    fresh = _metadata_to_paper_yml(metadata)
+    if fresh is None:
+        fresh = _metadata_to_paper_yml(metadata)
     if not fresh:
         logger.warning("No metadata to write (missing arxiv_id); skipping")
         return
@@ -436,14 +447,7 @@ def _metadata_to_paper_yml(metadata: dict) -> dict:
     elif metadata.get("crossref_subjects"):
         keywords.extend(kw for kw in metadata["crossref_subjects"] if kw not in keywords)
     if keywords:
-        seen = set()
-        unique_keywords = []
-        for kw in keywords:
-            kw_lower = str(kw).lower()
-            if kw_lower not in seen:
-                seen.add(kw_lower)
-                unique_keywords.append(kw)
-        content["keywords"] = unique_keywords
+        content["keywords"] = dedupe_strings([str(kw) for kw in keywords])
     # Prefer an explicit language from the source; "en" remains the arXiv default.
     content["language"] = metadata.get("language") or "en"
     if metadata.get("license"):

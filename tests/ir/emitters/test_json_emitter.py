@@ -29,14 +29,16 @@ def test_assign_struct_ids_fills_only_missing() -> None:
     assert doc.sections[0].children[0].struct_id == "sec_1_1"  # untouched
 
 
-def test_write_bundle_does_not_mutate_doc() -> None:
+def test_write_bundle_does_not_mutate_doc(tmp_path) -> None:
     import json
 
     doc = _doc()
     before = json.dumps(doc.model_dump(), default=str, sort_keys=True)
-    data = json.loads(JsonEmitter(mode="document").emit(doc))
+    result = JsonEmitter(mode="document").write_bundle(doc, tmp_path)
+    data = json.loads((tmp_path / "paper.document.json").read_text(encoding="utf-8"))
     after = json.dumps(doc.model_dump(), default=str, sort_keys=True)
     assert before == after, "write path mutated the input doc"
     sec = data["sections"][0]
     assert sec["struct_id"] == "sec_1"
     assert sec["blocks"][0]["id"] == "sec_1:b0:figure", "synthetic block id kept stable"
+    assert result["paths"]["paper.document.json"] == "paper.document.json"

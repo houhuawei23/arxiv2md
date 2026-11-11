@@ -18,14 +18,11 @@ import tempfile
 import threading
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from loguru import logger
 
 from arxiv2md_beta.settings import get_settings
-
-if TYPE_CHECKING:
-    from arxiv2md_beta.contracts import SectionNode
 
 try:
     import tiktoken
@@ -119,8 +116,11 @@ def _get_cached_encoding(encoding_name: str) -> Any:
 
 # ── Section tree helpers ─────────────────────────────────────────────────────
 
+# Annotated Any, not contracts.SectionNode: the only caller passes IR
+# SectionIR nodes (casting via list[Any]), which structurally duck-type here.
 
-def count_sections(sections: Iterable[SectionNode]) -> int:
+
+def count_sections(sections: Iterable[Any]) -> int:
     """Count total sections in the tree (recursive)."""
     total = 0
     for section in sections:
@@ -129,7 +129,7 @@ def count_sections(sections: Iterable[SectionNode]) -> int:
     return total
 
 
-def create_sections_tree(sections: list[SectionNode], indent: int = 0) -> str:
+def create_sections_tree(sections: list[Any], indent: int = 0) -> str:
     """Render a section tree as indented text (one title per line)."""
     lines: list[str] = []
     for section in sections:
@@ -140,35 +140,10 @@ def create_sections_tree(sections: list[SectionNode], indent: int = 0) -> str:
 
 
 # ── Display-math simplification ──────────────────────────────────────────────
-# Moved verbatim from html/markdown.py so the legacy converter and the shared
-# ``format_markdown_output`` can both use it without one importing the other.
-
-_RAISEBOX_RE = re.compile(
-    r"\\raisebox\{[^}]+\}\{\\hbox to 0\.0\s*pt\{\\hss\\vbox to 0\.0\s*pt\{\\hbox\{\$([^$]*)\$\}\\vss\}\}\}",
-    re.DOTALL,
-)
-_TRAIL_EQN_RE = re.compile(r"\$\s*\((\d+)\)\s*$")
-_UNESCAPED_DOLLAR_RE = re.compile(r"(?<!\\)\$")
-
-
-def simplify_display_math(content: str) -> str:
-    r"""Simplify display math for Markdown compatibility.
-
-    ar5iv annotations can contain ``$`` (e.g. ``\\hbox{$...$}``) and
-    ``\\raisebox``/``\\hbox``/``\\vbox`` that cause Markdown parsers to treat
-    inner ``$`` as inline math delimiters and KaTeX/MathJax to fail on complex
-    layout. We simplify by removing ``$`` and replacing complex layout with its
-    semantic content.
-    """
-    # 1. Simplify \raisebox{\hbox to 0.0pt{\hss\vbox to 0.0pt{\hbox{$X$}\vss}}} -> X
-    content = _RAISEBOX_RE.sub(r"\1", content)
-    # 2. Remove trailing $ before equation number: "$ (1)" -> "(1)"
-    content = _TRAIL_EQN_RE.sub(r"(\1)", content)
-    # 3. Replace $} with } (fix \hbox{...$} without breaking brace structure)
-    content = content.replace("$}", "}")
-    # 4. Remove all remaining unescaped $ (they break markdown $$ block parsing)
-    content = _UNESCAPED_DOLLAR_RE.sub("", content)
-    return content
+# The ``$$``-block simplification (raisebox unwrapping, inner ``$`` removal)
+# moved to ``markdown_postprocess._simplify_display_math`` so the display-math
+# rewrite happens in the single math pass instead of being split across
+# ``format_markdown_output`` and ``clean_markdown_output``.
 
 
 # ── Fenced-code protection ───────────────────────────────────────────────────
@@ -229,21 +204,20 @@ def restore_protected_code(text: str, saved: list[str]) -> str:
 
 _ANCHOR_TAG_NEWLINE_RE = re.compile(r'(<a id="[^"]+"></a>)\n(?!\n)(?!\s*$)')
 _TABLE_CAPTION_RE = re.compile(r"\n\*\*(Table\s+\d+[^*]*)\*\*\s*\n(\|[^\n]*)")
-_DISPLAY_MATH_RE = re.compile(
-    r"(\$\$\n)(.*?)(\n\s*\$\$)",
-    re.DOTALL,
-)
 _DUPLICATE_BULLET_RE = re.compile(r"(?m)^(\s*-\s+)[•·◦]\s+")
 
 
 def format_markdown_output(markdown: str) -> str:
-    """Apply formatting rules for anchor tags, table captions, and display math.
+    """Apply formatting rules for anchor tags, table captions, and bullets.
 
     - Ensure newline after anchor tags (``<a id="..."></a>``) when followed by content.
     - Convert table captions ``**Table N: ...**`` to blockquote ``> Table N: ...``
       with a newline before the table.
-    - Simplify display math (``$$...$$``) to remove ``$`` that break Markdown parsing.
     - Collapse duplicate bullet markers (e.g. ``- • item`` → ``- item``).
+
+    Display-math simplification (``$$...$$``) lives in the single math pass
+    (:func:`markdown_postprocess._clean_math_and_spacing`), which runs after
+    this one in :func:`finalize_markdown`.
 
     Fenced code blocks are lifted out first: none of the rules may rewrite
     their contents.
@@ -259,14 +233,7 @@ def format_markdown_output(markdown: str) -> str:
     # 2. Table captions: **Table N: ...** before | -> > Table N: ... with newline before table
     markdown = _TABLE_CAPTION_RE.sub(r"\n\n> \1\n\n\2", markdown)
 
-    # 3. Simplify display math blocks: remove/sanitize $ inside $$...$$ for markdown compatibility
-    def _replace_display_math(m: re.Match) -> str:
-        inner = simplify_display_math(m.group(2))
-        return f"{m.group(1)}{inner}{m.group(3)}"
-
-    markdown = _DISPLAY_MATH_RE.sub(_replace_display_math, markdown)
-
-    # 4. Normalize duplicated bullet markers generated by source text (e.g., "- • item")
+    # 3. Normalize duplicated bullet markers generated by source text (e.g., "- • item")
     markdown = _DUPLICATE_BULLET_RE.sub(r"\1", markdown)
 
     # Blank-line collapsing happens once, in finalize_markdown (the last

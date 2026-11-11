@@ -11,6 +11,20 @@ from arxiv2md_beta.output.markdown_utils import (
 )
 
 _ANCHOR_TAG_RE = re.compile(r'<a id="[^"]*"></a>')
+# Display-math blocks whose opening ``$$`` is directly followed by a newline.
+# The simplification pass below rewrites only the inner content; the fence
+# groups are kept verbatim. Formerly ``format_markdown_output``'s step 3 —
+# merged into the single math pass here so ``$$`` blocks are rewritten by one
+# pipeline (audit C2b item 3). Runs on the same fence-protected text and in
+# the same position relative to the ``$`` scanner as before, so the composed
+# finalize output is unchanged.
+_DISPLAY_MATH_SIMPLIFY_RE = re.compile(r"(\$\$\n)(.*?)(\n\s*\$\$)", re.DOTALL)
+_RAISEBOX_RE = re.compile(
+    r"\\raisebox\{[^}]+\}\{\\hbox to 0\.0\s*pt\{\\hss\\vbox to 0\.0\s*pt\{\\hbox\{\$([^$]*)\$\}\\vss\}\}\}",
+    re.DOTALL,
+)
+_TRAIL_EQN_RE = re.compile(r"\$\s*\((\d+)\)\s*$")
+_UNESCAPED_DOLLAR_RE = re.compile(r"(?<!\\)\$")
 _TRAILING_MATH_SPACE_RE = re.compile(r"\\(?: |\,|\;|\:|\!|quad|qquad|hspace\{[^}]*\})\s*$")
 # Multi-line display math blocks, capturing leading indentation on both
 # fences. The opening ``$$`` must not be required to sit at a line start:
@@ -59,11 +73,42 @@ def _clean_math_latex(latex: str) -> str:
     return latex.strip()
 
 
+def _simplify_display_math(content: str) -> str:
+    r"""Simplify display math for Markdown compatibility.
+
+    ar5iv annotations can contain ``$`` (e.g. ``\\hbox{$...$}``) and
+    ``\\raisebox``/``\\hbox``/``\\vbox`` that cause Markdown parsers to treat
+    inner ``$`` as inline math delimiters and KaTeX/MathJax to fail on complex
+    layout. We simplify by removing ``$`` and replacing complex layout with its
+    semantic content.
+    """
+    # 1. Simplify \raisebox{\hbox to 0.0pt{\hss\vbox to 0.0pt{\hbox{$X$}\vss}}} -> X
+    content = _RAISEBOX_RE.sub(r"\1", content)
+    # 2. Remove trailing $ before equation number: "$ (1)" -> "(1)"
+    content = _TRAIL_EQN_RE.sub(r"(\1)", content)
+    # 3. Replace $} with } (fix \hbox{...$} without breaking brace structure)
+    content = content.replace("$}", "}")
+    # 4. Remove all remaining unescaped $ (they break markdown $$ block parsing)
+    content = _UNESCAPED_DOLLAR_RE.sub("", content)
+    return content
+
+
+def _simplify_display_math_blocks(text: str) -> str:
+    r"""Apply :func:`_simplify_display_math` inside every ``$$\\n...\\n$$`` block."""
+
+    def _replace(m: re.Match) -> str:
+        return f"{m.group(1)}{_simplify_display_math(m.group(2))}{m.group(3)}"
+
+    return _DISPLAY_MATH_SIMPLIFY_RE.sub(_replace, text)
+
+
 def _clean_math_and_spacing(text: str) -> str:
     """Clean math latex and ensure inline math has spaces around ``$`` delimiters.
 
-    Multi-line display math blocks preserve their original indentation so that
-    equations remain valid when nested inside list items.
+    Display ``$$`` blocks are first simplified (raisebox unwrapping, inner
+    ``$`` removal — the former ``format_markdown_output`` step) and their
+    latex cleaned; multi-line display math blocks preserve their original
+    indentation so that equations remain valid when nested inside list items.
 
     The scanner tokenizes on single ``$`` characters (``re.split``) instead of
     walking the string character by character — same semantics, ~50x faster on
@@ -83,6 +128,12 @@ def _clean_math_and_spacing(text: str) -> str:
     Fenced code blocks must already be lifted by the caller (one lift per
     finalize; audit5 X6).
     """
+    # Step 0: simplify display math ($-stripping, raisebox unwrapping) before
+    # the scanner runs. Formerly format_markdown_output's step 3 — it used to
+    # run with fences lifted too, right before this pass, so applying it here
+    # keeps the composed finalize output byte-identical.
+    text = _simplify_display_math_blocks(text)
+
     # Step 1: protect multi-line display math blocks and preserve indentation.
     protected: list[str] = []
 
@@ -311,9 +362,10 @@ def finalize_markdown(text: str) -> str:
     """Single-pass Markdown finalization: format then clean.
 
     Composes :func:`format_markdown_output` (anchor newlines, table captions,
-    display-math simplification, bullet dedup, blank-line collapse) with
-    :func:`clean_markdown_output` (math-latex cleanup, inline ``$`` spacing).
-    Replaces the former two-layer postprocess (one pass at emission, a second
-    at CLI finalize) with a single application right after emission.
+    bullet dedup) with :func:`clean_markdown_output` (display-math
+    simplification, math-latex cleanup, inline ``$`` spacing, blank-line
+    collapse). Replaces the former two-layer postprocess (one pass at
+    emission, a second at CLI finalize) with a single application right
+    after emission.
     """
     return clean_markdown_output(format_markdown_output(text))

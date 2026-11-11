@@ -341,24 +341,18 @@ class LaTeXBuilder(IRBuilder):
 
     Parameters
     ----------
-    image_map : dict[str, Path] | None
-        Mapping from LaTeX image paths/names to local processed image paths.
-        Keys are the original ``\\includegraphics`` path, filename, or stem;
-        values are the local :class:`Path` to the processed image file.
     image_resolver : ImageResolver | None
-        Unified resolver (preferred).  If provided, *image_map* is ignored.
+        Resolves ``\\includegraphics`` paths/names to local processed image
+        paths; pass ``ImageResolver(path_map={...})`` for map-based lookup
+        (keys: original path, filename, or stem).
     """
 
     def __init__(
         self,
-        image_map: dict[str, Path] | None = None,
         image_resolver: ImageResolver | None = None,
         include_anchors: bool | None = None,
     ) -> None:
-        self.image_map: dict[str, Path] = image_map or {}
-        self._image_resolver = image_resolver or ImageResolver(
-            path_map=self.image_map,
-        )
+        self._image_resolver = image_resolver or ImageResolver()
         # Footnote state — flushed at block boundaries. Definitions collect on
         # ``_footnote_defs`` and ride out on ``DocumentIR.footnotes`` so the
         # MarkdownEmitter can emit real ``[^N]:`` definitions (audit6 B2);
@@ -1384,14 +1378,7 @@ class LaTeXBuilder(IRBuilder):
     @staticmethod
     def _inlines_to_plain_text(inlines: list[InlineUnion]) -> str:
         """Extract plain text from a list of InlineIR nodes."""
-        return inlines_to_plain_text(
-            inlines,
-            math="dollar",
-            image="fallback",
-            raw="skip",
-            include_link_url=False,
-            joiner="",
-        )
+        return inlines_to_plain_text(inlines, style="builder")
 
     @staticmethod
     def _blocks_to_plain_text(blocks: list[dict]) -> str:

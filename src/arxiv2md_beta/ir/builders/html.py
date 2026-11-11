@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from collections.abc import Iterable, Mapping
-from pathlib import Path
+from collections.abc import Iterable
 from typing import Any, cast
 
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -97,28 +96,18 @@ class HTMLBuilder(IRBuilder):
 
     Parameters
     ----------
-    image_map : dict[int, str] | None
-        Map from figure index (0-based) to local image path.
-    image_stem_map : dict[str, str] | None
-        Map from TeX stem to local image path.
     image_resolver : ImageResolver | None
-        Unified resolver (preferred).  If provided, *image_map* and
-        *image_stem_map* are ignored.
+        Resolves image ``src`` attributes to local processed paths; pass
+        ``ImageResolver(index_map={...}, stem_map={...})`` for map-based
+        lookup (0-based figure index / TeX stem → local path).
     """
 
     def __init__(
         self,
-        image_map: Mapping[int, Path | str] | None = None,
-        image_stem_map: Mapping[str, Path | str] | None = None,
         image_resolver: ImageResolver | None = None,
         images_subdir: str = "images",
     ):
-        self.image_map = dict(image_map or {})
-        self.image_stem_map = dict(image_stem_map or {})
-        self._image_resolver = image_resolver or ImageResolver(
-            index_map=self.image_map,
-            stem_map=self.image_stem_map,
-        )
+        self._image_resolver = image_resolver or ImageResolver()
         self._figure_counter = 0
         self._pending_footnotes: deque[BlockUnion] = deque()
         self._images_subdir = images_subdir

@@ -111,3 +111,57 @@ def find_matching_brace_end(text: str, open_brace_idx: int) -> int | None:
             if depth == 0:
                 return i
     return None
+
+
+def macro_brace_group(text: str, j: int) -> tuple[int, int] | None:
+    r"""``(open, close)`` indices of the ``{...}`` group following a macro name ending at *j*.
+
+    Tolerates whitespace and one (nesting-aware) optional ``[..]`` group
+    before the brace; ``None`` when the block is malformed/unterminated.
+    Shared by the TeX block blanker (``latex/tex_source.py``) and the
+    author/affiliation parsers (``latex/author_affiliations.py``), which all
+    hand-rolled this scan.
+    """
+    n = len(text)
+    while j < n and text[j] in " \t\r\n":
+        j += 1
+    if j < n and text[j] == "[":
+        depth = 1
+        j += 1
+        while j < n and depth > 0:
+            if text[j] == "[":
+                depth += 1
+            elif text[j] == "]":
+                depth -= 1
+            j += 1
+        while j < n and text[j] in " \t\r\n":
+            j += 1
+    if j >= n or text[j] != "{":
+        return None
+    close = find_matching_brace_end(text, j)
+    if close is None:
+        return None
+    return j, close
+
+
+def macro_block_brace_end(text: str, j: int) -> int | None:
+    r"""Index of the ``}`` closing a ``\\cmd [..] {..}`` block whose name ends at *j*.
+
+    See :func:`macro_brace_group` for the scan rules; this returns only the
+    closing index.
+    """
+    group = macro_brace_group(text, j)
+    return None if group is None else group[1]
+
+
+def group_after_group(text: str, open_brace_idx: int) -> tuple[int, int] | None:
+    r"""``(open, close)`` of the ``{...}`` group following the group opened at *open_brace_idx*.
+
+    Whitespace between the two groups is tolerated (``\icmlauthor{Name}{keys}``,
+    ``\IEEEauthorblockN{...} \IEEEauthorblockA{...}``); ``None`` when either
+    group is malformed/unterminated.
+    """
+    close = find_matching_brace_end(text, open_brace_idx)
+    if close is None:
+        return None
+    return macro_brace_group(text, close + 1)

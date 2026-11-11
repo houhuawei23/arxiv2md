@@ -24,7 +24,7 @@ from arxiv2md_beta.network.download import (
     with_mirror_fallback,
 )
 from arxiv2md_beta.settings import get_settings
-from arxiv2md_beta.utils.text import find_matching_brace_end
+from arxiv2md_beta.utils.text import macro_block_brace_end
 
 
 def _info_paths_intact(info: TexSourceInfo) -> bool:
@@ -558,31 +558,6 @@ _TITLE_BLOCK_RE = re.compile(r"\\(?:icmltitle|title)(?![^\W\d_])", re.UNICODE)
 _AFFILIATION_BLOCK_RE = re.compile(r"\\affiliation(?![^\W\d_])", re.UNICODE)
 
 
-def _macro_block_brace_end(text: str, j: int) -> int | None:
-    r"""Index of the ``}`` closing a ``\\cmd [..] {..}`` block whose name ends at *j*.
-
-    Tolerates whitespace and one (nesting-aware) optional ``[..]`` group
-    before the brace; None when the block is malformed/unterminated.
-    """
-    n = len(text)
-    while j < n and text[j] in " \t\r\n":
-        j += 1
-    if j < n and text[j] == "[":
-        depth = 1
-        j += 1
-        while j < n and depth > 0:
-            if text[j] == "[":
-                depth += 1
-            elif text[j] == "]":
-                depth -= 1
-            j += 1
-        while j < n and text[j] in " \t\r\n":
-            j += 1
-    if j >= n or text[j] != "{":
-        return None
-    return find_matching_brace_end(text, j)
-
-
 def _strip_macro_blocks(text: str, pattern: re.Pattern[str]) -> str:
     r"""Blank out every matched ``\\cmd [..] {..}`` block, preserving length.
 
@@ -592,7 +567,7 @@ def _strip_macro_blocks(text: str, pattern: re.Pattern[str]) -> str:
     """
     spans: list[tuple[int, int]] = []
     for m in pattern.finditer(text):
-        end = _macro_block_brace_end(text, m.end())
+        end = macro_block_brace_end(text, m.end())
         if end is not None:
             spans.append((m.start(), end))
     if not spans:
@@ -666,6 +641,37 @@ def _extract_figure_env_text(text: str) -> str:
     return "\n".join(chunks)
 
 
+# ``\includegraphics[options]{path}`` and the overpic environment
+# ``\begin{overpic}[options]{path}`` — the only two commands that reference a
+# rasterized graphic in the sources we parse.
+_INCLUDEGRAPHICS_RE = re.compile(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}")
+_OVERPIC_RE = re.compile(r"\\begin\{overpic\}(?:\[[^\]]*\])?\{([^}]+)\}")
+
+
+def _collect_graphics(text: str, base_dir: Path, index: _ImageIndex) -> list[Path]:
+    r"""Collect graphics referenced in *text*, deduplicated, in document order.
+
+    Scans every ``\\includegraphics`` and ``\\begin{overpic}`` (in that
+    command order), skipping matches whose line starts with a TeX comment
+    ``%`` and resolving each path against *index*. The first occurrence of a
+    resolved path wins — both callers share the same dedupe/order semantics;
+    they used to be two verbatim copies of this loop differing only in the
+    accumulator (dict-with-counter vs list).
+    """
+    ordered: list[Path] = []
+    seen_paths: set[Path] = set()
+    for pattern in (_INCLUDEGRAPHICS_RE, _OVERPIC_RE):
+        for match in pattern.finditer(text):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            if text[line_start : match.start()].strip().startswith("%"):
+                continue
+            image_path = _resolve_image_path(match.group(1).strip(), base_dir, index)
+            if image_path and image_path not in seen_paths:
+                seen_paths.add(image_path)
+                ordered.append(image_path)
+    return ordered
+
+
 def _parse_images_from_tex(tex_file: Path, base_dir: Path, all_images: list[Path]) -> dict[str, Path]:
     r"""Parse image references from LaTeX file in document order.
 
@@ -680,33 +686,8 @@ def _parse_images_from_tex(tex_file: Path, base_dir: Path, all_images: list[Path
     expanded = _expanded_tex_cached(tex_file, base_dir)
     expanded = _strip_title_blocks_for_image_extraction(expanded)
     expanded = _strip_affiliation_blocks_for_image_extraction(expanded)
-    index = _ImageIndex.build(all_images)
-    includegraphics_pattern = re.compile(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}")
-    # overpic environment: \begin{overpic}[options]{path}
-    overpic_pattern = re.compile(r"\\begin\{overpic\}(?:\[[^\]]*\])?\{([^}]+)\}")
-    image_map: dict[str, Path] = {}
-    seen_paths: set[Path] = set()
-    counter = 0
-
-    def _process_match(match: re.Match[str]) -> None:
-        nonlocal counter
-        line_start = expanded.rfind("\n", 0, match.start()) + 1
-        if expanded[line_start : match.start()].strip().startswith("%"):
-            return
-        image_path_str = match.group(1).strip()
-        image_path = _resolve_image_path(image_path_str, base_dir, index)
-        if image_path and image_path not in seen_paths:
-            seen_paths.add(image_path)
-            image_map[f"fig_{counter}"] = image_path
-            counter += 1
-
-    for match in includegraphics_pattern.finditer(expanded):
-        _process_match(match)
-
-    for match in overpic_pattern.finditer(expanded):
-        _process_match(match)
-
-    return image_map
+    ordered = _collect_graphics(expanded, base_dir, _ImageIndex.build(all_images))
+    return {f"fig_{i}": p for i, p in enumerate(ordered)}
 
 
 def _parse_figure_env_images_from_tex(tex_file: Path, base_dir: Path, all_images: list[Path]) -> list[Path]:
@@ -728,27 +709,7 @@ def _parse_figure_env_images_from_tex(tex_file: Path, base_dir: Path, all_images
     expanded = _strip_title_blocks_for_image_extraction(expanded)
     expanded = _strip_affiliation_blocks_for_image_extraction(expanded)
     figure_text = _extract_figure_env_text(expanded)
-    index = _ImageIndex.build(all_images)
-    includegraphics_pattern = re.compile(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}")
-    overpic_pattern = re.compile(r"\\begin\{overpic\}(?:\[[^\]]*\])?\{([^}]+)\}")
-    ordered: list[Path] = []
-    seen_paths: set[Path] = set()
-
-    def _process_match(match: re.Match[str]) -> None:
-        line_start = figure_text.rfind("\n", 0, match.start()) + 1
-        if figure_text[line_start : match.start()].strip().startswith("%"):
-            return
-        image_path_str = match.group(1).strip()
-        image_path = _resolve_image_path(image_path_str, base_dir, index)
-        if image_path and image_path not in seen_paths:
-            seen_paths.add(image_path)
-            ordered.append(image_path)
-
-    for match in includegraphics_pattern.finditer(figure_text):
-        _process_match(match)
-    for match in overpic_pattern.finditer(figure_text):
-        _process_match(match)
-    return ordered
+    return _collect_graphics(figure_text, base_dir, _ImageIndex.build(all_images))
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ from loguru import logger
 
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.latex import tex_source as tex_source_mod
-from arxiv2md_beta.utils.text import dedupe_affiliation_strings, find_matching_brace_end, names_match
+from arxiv2md_beta.utils.text import dedupe_affiliation_strings, find_matching_brace_end, group_after_group, names_match
 
 
 def parse_author_affiliations_from_tex(tex: str) -> list[dict[str, Any]]:
@@ -187,24 +187,10 @@ def _parse_icml_affiliation_map(text: str) -> dict[str, str]:
         key = _balanced_inner(text, o1)
         if key is None:
             continue
-        depth = 0
-        k = o1
-        while k < len(text):
-            if text[k] == "{":
-                depth += 1
-            elif text[k] == "}":
-                depth -= 1
-                if depth == 0:
-                    k += 1
-                    break
-            k += 1
-        while k < len(text) and text[k] in " \t\n":
-            k += 1
-        if k >= len(text) or text[k] != "{":
+        grp = group_after_group(text, o1)
+        if grp is None:
             continue
-        inst = _balanced_inner(text, k)
-        if inst is None:
-            continue
+        inst = text[grp[0] + 1 : grp[1]]
         out[key.strip()] = _clean_affil_line(inst)
     return out
 
@@ -221,26 +207,10 @@ def _parse_icml(region: str) -> list[dict[str, Any]]:
         name_raw = _balanced_inner(region, o1)
         if name_raw is None:
             continue
-        depth = 0
-        k = o1
-        end_name = len(region)
-        while k < len(region):
-            if region[k] == "{":
-                depth += 1
-            elif region[k] == "}":
-                depth -= 1
-                if depth == 0:
-                    end_name = k + 1
-                    break
-            k += 1
-        k = end_name
-        while k < len(region) and region[k] in " \t\n":
-            k += 1
-        if k >= len(region) or region[k] != "{":
+        grp = group_after_group(region, o1)
+        if grp is None:
             continue
-        keys_raw = _balanced_inner(region, k)
-        if keys_raw is None:
-            continue
+        keys_raw = region[grp[0] + 1 : grp[1]]
         keys = [p.strip() for p in keys_raw.split(",") if p.strip()]
         affils: list[str] = []
         for key in keys:
@@ -349,18 +319,10 @@ def _parse_ieee(header: str) -> list[dict[str, Any]]:
         if name_raw is None:
             continue
         name = _clean_latex_author_name(name_raw)
-        j = o
-        depth = 0
-        after_n = len(header)
-        while j < len(header):
-            if header[j] == "{":
-                depth += 1
-            elif header[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    after_n = j + 1
-                    break
-            j += 1
+        close = find_matching_brace_end(header, o)
+        if close is None:  # unreachable: _balanced_inner succeeded above
+            continue
+        after_n = close + 1
         rest = header[after_n:]
         m2 = re.search(r"\\IEEEauthorblockA\s*\{", rest, re.I)
         affils: list[str] = []
@@ -433,18 +395,10 @@ def _parse_sequential_author_affiliation(header: str) -> list[dict[str, Any]]:
         inner = _balanced_inner(header, brace_open)
         if inner is None:
             continue
-        j = brace_open
-        depth = 0
-        end_author = len(header)
-        while j < len(header):
-            if header[j] == "{":
-                depth += 1
-            elif header[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    end_author = j + 1
-                    break
-            j += 1
+        close = find_matching_brace_end(header, brace_open)
+        if close is None:  # unreachable: _balanced_inner succeeded above
+            continue
+        end_author = close + 1
         next_author = matches[idx + 1].start() if idx + 1 < len(matches) else len(header)
         tail = header[end_author:next_author]
         names = _split_author_names(inner)
@@ -512,20 +466,10 @@ def _strip_thanks_blocks(s: str) -> str:
         if not m:
             return s.strip()
         brace_open = m.end() - 1
-        if brace_open >= len(s) or s[brace_open] != "{":
-            return s.strip()
-        depth = 0
-        end = len(s)
-        i = brace_open
-        while i < len(s):
-            if s[i] == "{":
-                depth += 1
-            elif s[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    end = i + 1
-                    break
-            i += 1
+        close = find_matching_brace_end(s, brace_open)
+        # Unterminated group: the original scanner dropped everything from
+        # \thanks to end-of-string, so keep that behavior.
+        end = close + 1 if close is not None else len(s)
         s = s[: m.start()] + " " + s[end:]
 
 

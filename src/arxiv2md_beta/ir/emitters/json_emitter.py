@@ -257,7 +257,9 @@ class JsonEmitter(IREmitter):
     Parameters
     ----------
     mode : str
-        One of ``"meta"``, ``"document"``, ``"full"``, ``"all"``.
+        ``"meta"``, ``"document"``, ``"full"`` or ``"all"`` (CLI/config
+        aliases like ``"none"``/``"off"``/``"0"`` are normalized by
+        :func:`normalize_structured_mode` — the single mode gate).
     indent : int | None
         JSON indentation (default 2).
     """
@@ -267,15 +269,6 @@ class JsonEmitter(IREmitter):
     def __init__(self, mode: str = "full", indent: int | None = 2) -> None:
         self.mode = mode
         self.indent = indent
-
-    # ------------------------------------------------------------------
-    # emit() — single JSON string for the configured mode
-    # ------------------------------------------------------------------
-
-    def emit(self, doc: DocumentIR) -> str:
-        """Serialize *doc* to JSON according to *mode*."""
-        data = self._build_data(doc, self.mode)
-        return json.dumps(data, indent=self.indent, ensure_ascii=False, default=str)
 
     # ------------------------------------------------------------------
     # write_bundle() — write individual files to disk
@@ -294,8 +287,8 @@ class JsonEmitter(IREmitter):
         Returns a dict with ``schema_version``, ``arxiv_id``, and ``paths``
         (relative paths keyed by filename), compatible with the result sidecar.
         """
-        mode = self.mode
-        if mode in ("", "none", "off", "false"):
+        mode = normalize_structured_mode(self.mode)
+        if mode == "none":
             return {}
 
         # Work on a deep copy: struct_id backfill below must not leak into the
@@ -333,19 +326,6 @@ class JsonEmitter(IREmitter):
     # ------------------------------------------------------------------
     # Internal: data builders
     # ------------------------------------------------------------------
-
-    def _build_data(self, doc: DocumentIR, mode: str) -> dict[str, Any]:
-        # Same invariant as write_bundle: id backfill happens on a deep copy,
-        # so emit() and write_bundle() produce identical schemas for a doc.
-        doc = doc.model_copy(deep=True)
-        _assign_struct_ids(doc.sections)
-        if mode == "meta":
-            return self._build_meta(doc)
-        if mode == "document":
-            return self._build_document(doc)
-        if mode in ("full", "all"):
-            return self._build_full(doc)
-        return self._build_meta(doc)
 
     def _build_meta(self, doc: DocumentIR) -> dict[str, Any]:
         m = doc.metadata
