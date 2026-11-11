@@ -31,12 +31,19 @@ from arxiv2md_beta.ir.blocks import (
     TableIR,
 )
 from arxiv2md_beta.ir.builders._algorithm import (
+    _algorithm_keyword,
+    _extract_algorithm_number,
+    _get_marker_text,
+    _nest_algorithm_steps,
+    _split_at_breaks,
+    _trim_inline_edges,
+)
+from arxiv2md_beta.ir.builders._display_split import split_paragraph_at_display_math
+from arxiv2md_beta.ir.builders._html_extract import (
     _PICTURE_BARE_RE,
     _PICTURE_HBOX_RE,
-    _algorithm_keyword,
     _clean_image_alt,
     _decode_data_plain_href,
-    _extract_algorithm_number,
     _extract_citation_ref,
     _extract_equation_number,
     _extract_figure_id,
@@ -44,7 +51,6 @@ from arxiv2md_beta.ir.builders._algorithm import (
     _extract_math_latex,
     _extract_table_data,
     _extract_table_id,
-    _get_marker_text,
     _graphic_src,
     _is_ar5iv_list,
     _is_ar5iv_ordered_list,
@@ -52,15 +58,11 @@ from arxiv2md_beta.ir.builders._algorithm import (
     _is_citation_link,
     _is_equation_table,
     _is_ltx_listing_container,
-    _nest_algorithm_steps,
     _normalize_listing_language,
     _normalize_math_latex,
-    _split_at_breaks,
     _substitute_picture_boxes,
     _svg_foreignobject_latex,
-    _trim_inline_edges,
 )
-from arxiv2md_beta.ir.builders._display_split import split_paragraph_at_display_math
 from arxiv2md_beta.ir.builders._shared import TAG_RE
 from arxiv2md_beta.ir.builders.base import IRBuilder
 from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR

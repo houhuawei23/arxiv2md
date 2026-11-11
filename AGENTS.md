@@ -61,8 +61,9 @@ arxiv2md-beta/
 │   │   ├── inlines.py          # InlineUnion 类型 + inlines_to_plain_text
 │   │   ├── assets.py           # 图片 / SVG 资源
 │   │   ├── builders/           # HTML / LaTeX Builder
-│   │   │   ├── _algorithm.py   # HTMLBuilder 纯函数算法层
+│   │   │   ├── _algorithm.py   # HTMLBuilder 算法伪代码纯函数（keyword / 嵌套分组）
 │   │   │   ├── _display_split.py  # 段落在 display-math 处拆分（两 builder 共享）
+│   │   │   ├── _html_extract.py  # HTMLBuilder 通用 HTML 抽取纯函数（math / table / listing）
 │   │   │   ├── _math_norm.py   # math LaTeX 规范化正则（双语义命名区分）
 │   │   │   ├── _shared.py      # builder 间共享正则/常量（bib-ref 等）
 │   │   │   └── _table_spans.py # 表格 span 处理
@@ -71,7 +72,9 @@ arxiv2md-beta/
 │   │   ├── resolvers/          # ImageResolver
 │   │   └── visitor.py          # IR 树遍历工具（child specs / collectors）
 │   ├── html/                   # arXiv HTML 解析
-│   │   └── parser.py           # BeautifulSoup 解析器（→ ParsedArxivHtml，契约在 contracts.py）
+│   │   ├── parser.py           # BeautifulSoup 解析器（→ ParsedArxivHtml，契约在 contracts.py）
+│   │   ├── authors.py          # 作者-单位抽取（五种策略 + 启发式关键词表）
+│   │   └── degraded.py         # 退化 LaTeXML 输出的文档根/标题/摘要恢复启发式
 │   ├── latex/                  # LaTeX 解析
 │   │   ├── includes.py         # \input/\include 递归展开
 │   │   ├── tex_source.py       # TeX 源下载 / 缓存 / 归档解压（staging swap；契约在 contracts.py）

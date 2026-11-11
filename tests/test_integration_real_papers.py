@@ -14,12 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.html.parser import (
-    _extract_authors_with_affiliations,
-    _extract_sections,
-    _extract_title,
-    _find_document_root,
-)
+from arxiv2md_beta.html.authors import _extract_authors_with_affiliations
+from arxiv2md_beta.html.degraded import _find_document_root
+from arxiv2md_beta.html.parser import _extract_sections, _extract_title
 from arxiv2md_beta.ir.builders.html import HTMLBuilder
 
 # Optional LaTeX-pipeline dependency: only TestLaTeXPipeline needs it. The
