@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed（2026-11-11：全库代码审计四批次：死代码清理、Bug 修复、重复合并、大文件拆分）
+
+4 个并行审查 agent 全库审计（118 文件 / 23.4k 行，调用路径级证据）后按四批次落地，全程 968 passed / 0 failed，golden 快照仅随死字段删除有意再生一次：
+
+- **批次 A 死代码清理（`ec57dec`，38 文件 −167 行）**：删除经全仓 grep 验证零调用的符号——`apply_cli_overrides`（已被 `apply_convert_cli_settings` 取代）、`determine_images_dir`、`_extract_authors`/`_clean_author_text`（parser 兼容壳）、`FigureIR.kind`（从未写入非默认值也从未被读）、死配置链（`paths` 节 / `default_log_file` / `resolved_*`）、`orchestrator._parse_query` no-op 壳、citations 的 pmid/url 死提取、cli/params 的 `ConvertParams` 转出 shim 等；连带 `search --json` 漏 `return` 的一行修复（此前 stdout 同时输出 JSON 与表格）。
+- **批次 B Bug 修复（`a464ca4`，5 高 + 13 中低）**：bibtex 作者名乱序（formatter 补 "Family, Given" 短路）；LaTeX 脚注改发射真 `[^N]:` 定义（新增 `FootnoteIR` + `DocumentIR.footnotes`）；嵌套 Header 统一 `_clamp_heading_level`（修 ValidationError 崩溃与 `#`/`##` 漂移）；`_populate_assets` 下沉 `_builders` 使四路输入 `paper.assets.json` 齐全（顺带修 `iter_assets` 从不 yield `path_map`）；Crossref 负缓存区分「确认 404」与「重试耗尽」（`not_found` 哨兵）；输出目录名总长改按字节；web front matter 改 `yaml.safe_dump`；abstract 过滤/剥题下沉 `ir_finalize` 四路统一；tex_source swap 后完整性复验；`_GLUE_STRIP_RE` verbatim 保护；列表折行豁免链接 token；TikZ 编译加 `images.tikz_snippet_cap`（默认 50）等。
+- **批次 C 重复合并（`7118af4` + `e92f852`，净约 −240 行）**：LaTeX 流与本地 HTML 流各自二合一（共享核心入 `_builders` / `_files`）；`tex_source._collect_graphics` 去重；括号扫描 5 处手写副本统一到 `utils/text.macro_brace_group`；display-math 双层清理合并为单 pass（64 例对抗电池 + golden 验证字节一致）；`inlines_to_plain_text` 五旋钮收敛 `style="builder"|"citation"`；`_CHROME_UA` 统一 Chrome/130；bibtex 业务流下沉 `cli/runner/bibtex.py`；builder `image_map=` 兼容参数删除；JsonEmitter 收窄为 `write_bundle`/`build_graph`。
+- **批次 D 大文件拆分（`075eeee`）**：`html/parser.py` 1136 → 346 行（作者解析 → `html/authors.py` 671 行、降级 LaTeXML 启发式 → `html/degraded.py` 133 行）；`ir/builders/_algorithm.py` 620 → 147 行（通用提取器 → `_html_extract.py` 489 行）。纯移动，函数体逐字节不变。
+- **测试基线变化**：`.venv` 补装 `pypandoc_binary` 后 12 个 golden error 转为可运行（859+12 → 968 passed / 0 failed）；golden fixture 随 `FigureIR.kind` 死字段删除再生（仅移除 `"kind": "image"` 行）。
+
 ### Changed（2026-11-11：构建后端 setuptools → uv_build，项目完全 uv 化）
 
 - **构建后端**：`[build-system]` 换为 uv 原生 `uv_build`（`requires = ["uv_build>=0.9.3,<0.10"]`），删除三段 `[tool.setuptools]` 配置。src 布局与 uv_build 默认期望一致，零 module 配置；`config/*.yml` 与 `environments/*.yml` 作为 module 内数据文件自动打包（wheel 实测含全部 yml）。清理后遗留的 `src/arxiv2md_beta.egg-info/` 构建残留不再生成。
