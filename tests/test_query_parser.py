@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from arxiv2md_beta.exceptions import UserInputError
-from arxiv2md_beta.query.parser import (
+from arxiv2md_beta.ingestion.query import (
     parse_arxiv_input,
     parse_local_archive,
     parse_local_html,
@@ -72,7 +72,7 @@ class TestLocalHtmlParsing:
 
     def test_is_local_html_path(self, tmp_path: Path):
         """The predicate covers real files, bare extensions, and non-paths."""
-        from arxiv2md_beta.query.parser import is_local_html_path
+        from arxiv2md_beta.ingestion.query import is_local_html_path
 
         html_file = tmp_path / "paper.html"
         html_file.write_text("<html></html>")
@@ -106,7 +106,7 @@ class TestLocalArchiveParsing:
 
     def test_is_local_archive_path_tar_gz(self, tmp_path: Path):
         """The predicate recognizes tar.gz/tgz and rejects other paths."""
-        from arxiv2md_beta.query.parser import is_local_archive_path
+        from arxiv2md_beta.ingestion.query import is_local_archive_path
 
         archive = tmp_path / "paper.tar.gz"
         archive.write_bytes(b"fake tar.gz content")
@@ -122,7 +122,7 @@ class TestLocalArchiveParsing:
 
     def test_is_local_archive_path_zip(self, tmp_path: Path):
         """The predicate recognizes zip archives."""
-        from arxiv2md_beta.query.parser import is_local_archive_path
+        from arxiv2md_beta.ingestion.query import is_local_archive_path
 
         archive = tmp_path / "paper.zip"
         archive.write_bytes(b"fake zip content")

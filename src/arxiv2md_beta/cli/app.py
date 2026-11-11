@@ -57,8 +57,8 @@ from arxiv2md_beta.cli.runner import (
     run_images_sync,
     run_paper_yml_sync,
 )
+from arxiv2md_beta.config import ConfigurationError, get_settings, load_settings
 from arxiv2md_beta.exceptions import Arxiv2mdError
-from arxiv2md_beta.settings import ConfigurationError, get_settings, load_settings
 from arxiv2md_beta.utils.logging_config import configure_logging, get_logger, log_run_result
 
 app = typer.Typer(
@@ -104,7 +104,7 @@ def _run_command(body: Callable[[], _T]) -> _T:
     except BaseException as exc:
         _handle_command_error(get_logger(), exc)
     finally:
-        from arxiv2md_beta.images.processor import shutdown_process_pool
+        from arxiv2md_beta.images import shutdown_process_pool
 
         shutdown_process_pool()
 

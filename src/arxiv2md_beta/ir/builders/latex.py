@@ -364,7 +364,7 @@ class LaTeXBuilder(IRBuilder):
         # Span ``<a id>`` anchors are emitted only when the output wants them,
         # same flag the MarkdownEmitter honors (audit6 B17).
         if include_anchors is None:
-            from arxiv2md_beta.settings import get_settings
+            from arxiv2md_beta.config import get_settings
 
             include_anchors = get_settings().output.include_anchors
         self._include_anchors = include_anchors

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.images.processor import (
+from arxiv2md_beta.images import (
     _atomic_write,
     _process_single_image,
     _unique_output_names,
@@ -143,8 +143,8 @@ class TestTikzSnippetCap:
     def test_cap_limits_compilation(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         from unittest.mock import MagicMock
 
-        from arxiv2md_beta.images.processor import _compile_tex_figures
-        from arxiv2md_beta.settings import get_settings
+        from arxiv2md_beta.config import get_settings
+        from arxiv2md_beta.images import _compile_tex_figures
 
         monkeypatch.setattr(get_settings().images, "tikz_snippet_cap", 2)
         images_dir = tmp_path / "images"
@@ -161,7 +161,7 @@ class TestTikzSnippetCap:
                 return MagicMock()
             raise AssertionError(f"unexpected command: {cmd}")
 
-        monkeypatch.setattr("arxiv2md_beta.images.processor.subprocess.run", fake_run)
+        monkeypatch.setattr("arxiv2md_beta.images.subprocess.run", fake_run)
         results = _compile_tex_figures(info, images_dir)
         assert len(results) == 2, f"cap=2 must limit compilation, got {len(results)}"
         assert {p.name for p in results} == {"figure-1.png", "figure-2.png"}
@@ -169,8 +169,8 @@ class TestTikzSnippetCap:
     def test_cap_zero_is_unlimited(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         from unittest.mock import MagicMock
 
-        from arxiv2md_beta.images.processor import _compile_tex_figures
-        from arxiv2md_beta.settings import get_settings
+        from arxiv2md_beta.config import get_settings
+        from arxiv2md_beta.images import _compile_tex_figures
 
         monkeypatch.setattr(get_settings().images, "tikz_snippet_cap", 0)
         images_dir = tmp_path / "images"
@@ -187,6 +187,6 @@ class TestTikzSnippetCap:
                 return MagicMock()
             raise AssertionError(f"unexpected command: {cmd}")
 
-        monkeypatch.setattr("arxiv2md_beta.images.processor.subprocess.run", fake_run)
+        monkeypatch.setattr("arxiv2md_beta.images.subprocess.run", fake_run)
         results = _compile_tex_figures(info, images_dir)
         assert len(results) == 3

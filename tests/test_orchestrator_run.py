@@ -245,7 +245,7 @@ async def test_run_html_unavailable_degrades_to_latex(tmp_path, monkeypatch) -> 
 
     monkeypatch.setattr(enrichment_module, "fetch_abs_html", no_abs)
 
-    from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
+    from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 
     latex_result = IngestionResult(
         summary="# Title: Tiny Paper (latex)", sections_tree="Sections:", content="full body"

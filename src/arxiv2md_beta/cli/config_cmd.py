@@ -16,7 +16,7 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
 
-from arxiv2md_beta.settings import get_settings, load_settings
+from arxiv2md_beta.config import get_settings, load_settings
 from arxiv2md_beta.utils.logging_config import get_logger
 
 app = typer.Typer(name="config", help="Configuration management commands.")
@@ -75,7 +75,7 @@ def _validate_config_file(config_file: Path) -> None:
     process-global settings — that polluted every later command in the same
     process (audit5 R-8).
     """
-    from arxiv2md_beta.settings import set_settings
+    from arxiv2md_beta.config import set_settings
 
     previous = get_settings()
     try:
@@ -133,8 +133,8 @@ def config_init(
     # G4-6). The bundle is the single source of defaults, keeps its
     # explanatory comments, and carries the "arxiv2md-beta" placeholder
     # rather than a frozen version string.
-    from arxiv2md_beta.settings.loader import _load_yaml_bytes, _read_resource
-    from arxiv2md_beta.settings.schema import AppSettings
+    from arxiv2md_beta.config.loader import _load_yaml_bytes, _read_resource
+    from arxiv2md_beta.config.schema import AppSettings
 
     raw = _read_resource("arxiv2md_beta.config", "default_config.yml")
     AppSettings.model_validate(_load_yaml_bytes(raw))  # refuse to emit an invalid starter

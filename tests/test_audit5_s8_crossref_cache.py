@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pytest
 
+from arxiv2md_beta.config import reset_settings_cache
 from arxiv2md_beta.network import crossref_api
 from arxiv2md_beta.network.crossref_api import fetch_crossref_metadata
-from arxiv2md_beta.settings import reset_settings_cache
 
 
 @pytest.fixture(autouse=True)

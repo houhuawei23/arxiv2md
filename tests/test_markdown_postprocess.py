@@ -53,12 +53,12 @@ class TestAnchorEmission:
 
     def test_anchor_kept_via_settings(self, monkeypatch) -> None:
         # include_anchors=None defers to settings.output.include_anchors
+        from arxiv2md_beta.config import get_settings
         from arxiv2md_beta.ir import DocumentIR, PaperMetadata, SectionIR
-        from arxiv2md_beta.settings import get_settings
 
         s = get_settings().model_copy(deep=True)
         s.output.include_anchors = True
-        monkeypatch.setattr("arxiv2md_beta.settings.get_settings", lambda: s)
+        monkeypatch.setattr("arxiv2md_beta.config.get_settings", lambda: s)
         doc = DocumentIR(
             metadata=PaperMetadata(arxiv_id="t"), sections=[SectionIR(title="Intro", level=1, anchor="S1")]
         )

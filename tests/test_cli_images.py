@@ -5,7 +5,7 @@ from __future__ import annotations
 from typer.testing import CliRunner
 
 from arxiv2md_beta.cli.app import app
-from arxiv2md_beta.settings import reset_settings_cache
+from arxiv2md_beta.config import reset_settings_cache
 
 
 def test_images_help() -> None:

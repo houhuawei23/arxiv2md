@@ -39,7 +39,7 @@ pytestmark = pytest.mark.real_paper
 
 def _cache_root() -> Path:
     """The tool's real cache root (respects XDG_CACHE_HOME / config)."""
-    from arxiv2md_beta.settings import get_settings
+    from arxiv2md_beta.config import get_settings
 
     return Path(get_settings().resolved_cache_path())
 

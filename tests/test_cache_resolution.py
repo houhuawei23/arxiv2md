@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.settings import load_settings, reset_settings_cache
+from arxiv2md_beta.config import load_settings, reset_settings_cache
 
 
 def test_resolved_cache_absolute_uses_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -47,7 +47,7 @@ def test_suite_cache_never_resolves_into_real_home_cache() -> None:
     suite (conftest _test_settings overrides the cache dir; real-paper runs
     must not pollute or silently reuse user cache).
     """
-    from arxiv2md_beta.settings import get_settings
+    from arxiv2md_beta.config import get_settings
 
     p = get_settings().resolved_cache_path()
     assert not p.is_relative_to(Path.home() / ".cache" / "arxiv2md-beta"), p

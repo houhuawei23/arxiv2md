@@ -10,10 +10,10 @@ content is below both a byte and a token threshold.
 
 from __future__ import annotations
 
+from arxiv2md_beta.config import get_settings
+from arxiv2md_beta.config.schema import AppSettings
 from arxiv2md_beta.exceptions import EmptyContentError
 from arxiv2md_beta.output.markdown.utils import count_tokens
-from arxiv2md_beta.settings import get_settings
-from arxiv2md_beta.settings.schema import AppSettings
 
 # Distinguishes "caller didn't pass a count" from "caller passed None because
 # tiktoken is unavailable". Treating None as unset used to make is_stub

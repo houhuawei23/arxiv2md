@@ -14,8 +14,8 @@ from urllib.parse import quote
 
 from loguru import logger
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.network.retry import request_with_retries
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.atomic_io import atomic_write_text_sync
 
 # Sentinel returned by ``request_with_retries(not_found=...)`` when Crossref

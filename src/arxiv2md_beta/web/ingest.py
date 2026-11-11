@@ -33,15 +33,15 @@ from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableN
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
 from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.query.web_urls import (
+from arxiv2md_beta.utils.logging_config import get_logger
+from arxiv2md_beta.web.constants import CHROME_USER_AGENT
+from arxiv2md_beta.web.urls import (
     WEB_WECHAT,
     WEB_ZHIHU,
     WebQuery,
     identity_for_web_url,
     slugify_web_title,
 )
-from arxiv2md_beta.utils.logging_config import get_logger
-from arxiv2md_beta.web.constants import CHROME_USER_AGENT
 
 logger = get_logger()
 

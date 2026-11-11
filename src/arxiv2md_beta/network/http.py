@@ -10,7 +10,7 @@ from typing import TypeVar
 
 import httpx
 
-from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.utils.concurrency import concurrency_slot
 
 _client: httpx.AsyncClient | None = None

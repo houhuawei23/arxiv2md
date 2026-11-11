@@ -18,6 +18,15 @@ from arxiv2md_beta.exceptions import UserInputError
 from arxiv2md_beta.ingestion import ingest_paper
 from arxiv2md_beta.ingestion.local import ingest_local_archive
 from arxiv2md_beta.ingestion.local_html import ingest_local_html
+from arxiv2md_beta.ingestion.query import (
+    collect_sections,
+    is_local_archive_path,
+    is_local_html_path,
+    parse_arxiv_input,
+    parse_local_archive,
+    parse_local_html,
+)
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.output.layout import (
     determine_output_dir,
     find_completed_output_dir,
@@ -25,19 +34,10 @@ from arxiv2md_beta.output.layout import (
     identity_for_local_path,
 )
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.query.parser import (
-    is_local_archive_path,
-    is_local_html_path,
-    parse_arxiv_input,
-    parse_local_archive,
-    parse_local_html,
-)
-from arxiv2md_beta.query.sections import collect_sections
-from arxiv2md_beta.query.web_urls import WEB_WECHAT, detect_web_source, identity_for_web_url, parse_web_input
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.utils.timing import async_timed_operation
+from arxiv2md_beta.web.urls import WEB_WECHAT, detect_web_source, identity_for_web_url, parse_web_input
 
 logger = get_logger()
 
@@ -186,7 +186,7 @@ def _echo_dry_run_plan(
     """Print the --dry-run plan (stdout, so scripts can capture it)."""
     import typer
 
-    from arxiv2md_beta.settings import get_settings
+    from arxiv2md_beta.config import get_settings
 
     typer.echo(f"[dry-run] input: {params.input_text}")
     typer.echo(f"[dry-run] mode: {label}")
@@ -331,7 +331,7 @@ async def run_convert_flow(params: ConvertParams) -> Path:
     singleton stays untouched. Concurrent flows with different settings are
     isolated.
     """
-    from arxiv2md_beta.settings import settings_context
+    from arxiv2md_beta.config import settings_context
     from arxiv2md_beta.sources.latex.tex_source import (
         ArchiveExtractionError,
         ImageExtractionError,

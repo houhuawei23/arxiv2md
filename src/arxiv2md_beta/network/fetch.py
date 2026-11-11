@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 from loguru import logger
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import NetworkError, NonRetryableNetworkError
 from arxiv2md_beta.network.download import (
     cache_dir_for,
@@ -24,7 +25,6 @@ from arxiv2md_beta.network.download import (
     is_cache_fresh,
     with_mirror_fallback,
 )
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 from arxiv2md_beta.utils.atomic_io import atomic_write_text
 

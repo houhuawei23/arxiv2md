@@ -10,9 +10,9 @@ from typing import Any, TypeVar
 import httpx
 from loguru import logger
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import NetworkError, NonRetryableNetworkError
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
-from arxiv2md_beta.settings import get_settings
 
 T = TypeVar("T")
 

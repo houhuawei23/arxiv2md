@@ -24,8 +24,8 @@ from urllib.parse import urlsplit
 from loguru import logger
 from loguru._logger import Logger
 
-from arxiv2md_beta.settings import get_settings
-from arxiv2md_beta.settings.schema import AppSettings
+from arxiv2md_beta.config import get_settings
+from arxiv2md_beta.config.schema import AppSettings
 
 if TYPE_CHECKING:
     from types import TracebackType

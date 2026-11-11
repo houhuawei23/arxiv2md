@@ -15,7 +15,9 @@ from typing import Any
 
 import httpx
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import NetworkError
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.network.fetch import fetch_arxiv_pdf
 from arxiv2md_beta.output.layout import (
     FIXED_INTERNAL_SCHEMES,
@@ -27,8 +29,6 @@ from arxiv2md_beta.output.manifest import build_paper_manifest, write_paper_mani
 from arxiv2md_beta.output.markdown.utils import count_tokens
 from arxiv2md_beta.output.quality_gate import ensure_not_stub, is_stub
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.atomic_io import atomic_write_text
 from arxiv2md_beta.utils.logging_config import get_logger
 

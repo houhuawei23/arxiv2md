@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from arxiv2md_beta.settings import load_settings
-from arxiv2md_beta.settings.schema import AppSettings
+from arxiv2md_beta.config import load_settings
+from arxiv2md_beta.config.schema import AppSettings
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 
 

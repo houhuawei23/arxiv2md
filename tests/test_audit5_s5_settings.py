@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.settings import loader
+from arxiv2md_beta.config import loader
 
 
 @pytest.fixture(autouse=True)
@@ -42,9 +42,12 @@ class TestCacheKeySensitivity:
         cfg.write_text("http:\n  fetch_max_retries: 1\n", encoding="utf-8")
         s1 = loader.load_settings(config_path=cfg)
         assert s1.http.fetch_max_retries == 1
-        cfg.write_text("http:\n  fetch_max_retries: 7\n", encoding="utf-8")
+        # Different content length, not just a different value: two same-size
+        # rewrites can land in one mtime granule, and the cache key would then
+        # legitimately see "unchanged" (observed as a ~1/3 full-suite flake).
+        cfg.write_text("http:\n  fetch_max_retries: 77\n", encoding="utf-8")
         s2 = loader.load_settings(config_path=cfg)
-        assert s2.http.fetch_max_retries == 7
+        assert s2.http.fetch_max_retries == 77
 
 
 class TestEnvStringEscape:
@@ -83,13 +86,13 @@ class TestNoPhantomCacheDirValidator:
     """
 
     def test_dir_value_preserved_verbatim(self) -> None:
-        from arxiv2md_beta.settings.schema import CacheSection
+        from arxiv2md_beta.config.schema import CacheSection
 
         c = CacheSection(dir="~/cache WITH spaces/", ttl_seconds=1)
         assert c.dir == "~/cache WITH spaces/"
 
     def test_validator_removed(self) -> None:
-        from arxiv2md_beta.settings.schema import CacheSection
+        from arxiv2md_beta.config.schema import CacheSection
 
         assert not hasattr(CacheSection, "expand_cache_dir")
 

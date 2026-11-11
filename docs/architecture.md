@@ -35,20 +35,24 @@ IR 三层              ir/builders → ir/transforms → ir/emitters（ir/{docum
 输出                 output/{layout,manifest,quality_gate}
                      output/markdown/{postprocess,utils,front_matter}
                      output/metadata/{paper_yml,paper_yml_path}
-横切                 images/、citations/、query/、schemas/、settings/、utils/、web/（独立旁路）
+横切                 images.py、citations/、config/（YAML+loader+schema）、utils/
+旁路                 web/（微信/知乎/通用博客，独立于论文 IR 管线）
 ```
 
 ### 包间依赖（实测，无环）
 
 ```
-cli       → ingestion, web, citations, images, network, output, query, schemas, settings, sources, utils
-ingestion → sources, ir, network, output, images, query, schemas, settings, utils
-web       → network, output, query, utils
-ir        → sources（前端桥，见下）, schemas, settings, utils
-sources   → network, settings, utils
-output    → settings, utils
-network   → settings, utils
+cli       → ingestion, web, citations, images, network, output, config, sources, utils
+ingestion → sources, ir, network, output, images, config, utils
+web       → network, output, utils
+ir        → sources（前端桥，见下）, config, utils
+sources   → network, config, utils
+output    → config, utils
+network   → config, utils
+images    → sources, config, utils
 citations → network, utils
+config    → exceptions
+utils     → config
 ```
 
 方向即数据流：入口 → 编排 → （取源 → 源适配 → IR → 输出）。新增包间依赖前先对照此图。
@@ -146,7 +150,7 @@ HTML/LaTeX 共用:
 ### 3. Emitter（后端，`ir/emitters/`）
 
 - `markdown.py::MarkdownEmitter`：`DocumentIR` → GitHub-flavored Markdown。构造接 `linked_citations` / `remove_inline_citations`；脚注渲染为文末标准 `[^N]:` 定义（`DocumentIR.footnotes`）；链接/图片语法转义、表格单元格 `<br>`、上下标 `<sup>`/`<sub>`；未知 Block/Inline 类型 `raise EmitterError`（不静默丢）。
-- `json_emitter.py::JsonEmitter`：`paper.{meta,document,assets,graph}.json`，`SCHEMA_VERSION` 单一源（`schemas/structured.py`，当前 `"2.0"`）。`paper.bib.json` 已删除（曾恒为空占位；参考文献内容在拆分后的 References Markdown 里）。
+- `json_emitter.py::JsonEmitter`：`paper.{meta,document,assets,graph}.json`，`SCHEMA_VERSION` 单一源（`json_emitter.py` 模块常量，当前 `"2.0"`）。`paper.bib.json` 已删除（曾恒为空占位；参考文献内容在拆分后的 References Markdown 里）。
 - `PlainTextEmitter`：纯文本（token 计数 / 搜索），同样 fail-fast。
 - `escapes.py`：Markdown 转义共享。
 
@@ -213,9 +217,9 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 
 ## 配置系统
 
-打包默认 `src/arxiv2md_beta/config/default_config.yml`，schema 在 `settings/schema.py`（12 个 section：app / http / cache / urls / cli_defaults / output_naming / ingestion / parsing / images / logging / features / output）。
+打包默认 `src/arxiv2md_beta/config/default_config.yml`，schema 在 `config/schema.py`（12 个 section：app / http / cache / urls / cli_defaults / output_naming / ingestion / parsing / images / logging / features / output）。
 
-合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile（`environments/*.yml`，由 `app.environment` 选择）> 默认 YAML**。`settings/loader.py` 手写 `deep_merge`（列表替换不合并）。`IngestionOrchestrator.__init__(params, settings=None)` 支持注入。
+合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile（`environments/*.yml`，由 `app.environment` 选择）> 默认 YAML**。`config/loader.py` 手写 `deep_merge`（列表替换不合并）。`IngestionOrchestrator.__init__(params, settings=None)` 支持注入。
 
 ## 关键设计约束
 
@@ -225,7 +229,7 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 - **编号与锚点单一来源**：`NumberingPass`（builder 只保留 caption 提取值）。
 - **后处理单次单层**：emission 层 `finalize_markdown`；CLI finalize 不再后处理。
 - **重试语义单一来源**：`network/retry.py`；「确认 404」与「重试耗尽」用哨兵区分，负缓存只吃前者。
-- **`SCHEMA_VERSION` 单一源**：`schemas/structured.py`。
+- **`SCHEMA_VERSION` 单一源**：`ir/emitters/json_emitter.py` 模块常量（唯一消费者即 emitter 自身）。
 - **版本号单一源**：pyproject `version`，运行时 `importlib.metadata` 解析（守护测试 `test_version_single_sourced`）。
 - **共享 HTTP client 跨 loop 重建**；batch 并发靠 `asyncio.to_thread` 卸载 + 全局并发上限（`http.max_concurrent_requests`、`images.global_max_concurrency`）。
 - **共享常量单一来源**：`web/constants.py::CHROME_USER_AGENT`（web 抓取 UA，唯二消费者是 `web/ingest.py` 与 `web/browser.py`），图片复制统一走 `ingestion/build/files.py`。
@@ -235,5 +239,4 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 
 - `ir/builders/latex.py` 若干处 mypy 宽松（pandoc AST `Any`，需 TypedDict 化）。
 - `_SETTINGS` 全局被 network/images 等 lookup（功能正确；全量 DI 需改大量签名 + 测试夹具，评估后故意保留）。
-- `schemas/structured.py` coarse 模型与 JsonEmitter rich v2 输出的镜像关系（重构 emitter 或镜像 IR union，二选一，均动作大）。
 - 评估过、**故意不做**的项（低收益/高风险，勿轻易重开）：orchestrator 构造注入 vs contextvar 的双通道配置；脚注定义就近放置（caption 内）；emitter 对代码块尾部空白的行为改动。

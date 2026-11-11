@@ -16,9 +16,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import ParserNotAvailableError
-from arxiv2md_beta.images.processor import (
+from arxiv2md_beta.images import (
     build_latex_image_label_map,
     process_images_async,
 )
@@ -28,7 +29,6 @@ from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.settings import get_settings
 
 
 def _default_pipeline(

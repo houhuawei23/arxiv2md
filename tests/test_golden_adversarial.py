@@ -32,10 +32,10 @@ from pathlib import Path
 
 import pytest
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.ir import LaTeXBuilder
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 from tests.test_golden_snapshot import _check, _check_json, _emit_json, _emit_parts
 

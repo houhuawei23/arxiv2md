@@ -37,8 +37,8 @@ async def run_bibtex_flow(params: BibtexParams) -> None:
     )
     from arxiv2md_beta.citations.formatter import format_bibtex_database
     from arxiv2md_beta.citations.models import CitationEntry
+    from arxiv2md_beta.ingestion.query import parse_arxiv_input
     from arxiv2md_beta.network.fetch import fetch_arxiv_html
-    from arxiv2md_beta.query.parser import parse_arxiv_input
 
     # Check if input is a local file
     input_path = Path(params.arxiv_input)

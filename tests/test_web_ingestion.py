@@ -17,7 +17,13 @@ from arxiv2md_beta.cli.runner.convert import run_convert_flow
 from arxiv2md_beta.exceptions import IngestionError, UserInputError
 from arxiv2md_beta.output.layout import find_completed_output_dir
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.query.web_urls import (
+from arxiv2md_beta.web.ingest import (
+    _extract_article,
+    _guess_ext,
+    _localize_images,
+    ingest_web_article,
+)
+from arxiv2md_beta.web.urls import (
     WEB_PAGE,
     WEB_WECHAT,
     WEB_ZHIHU,
@@ -25,12 +31,6 @@ from arxiv2md_beta.query.web_urls import (
     identity_for_web_url,
     parse_web_input,
     slugify_web_title,
-)
-from arxiv2md_beta.web.ingest import (
-    _extract_article,
-    _guess_ext,
-    _localize_images,
-    ingest_web_article,
 )
 
 WECHAT_HTML = """

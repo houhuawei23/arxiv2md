@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 from loguru import logger
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.network.retry import request_with_retries
-from arxiv2md_beta.settings import get_settings
 
 
 def openalex_work_url_for_arxiv(base_id: str) -> str:

@@ -1,16 +1,61 @@
-"""Parse and normalize arXiv inputs and local archive paths."""
+"""Input semantics: typed query models, user-input parsing, section-filter collection.
+
+Everything between the CLI string and the ingestion entry points lives here:
+``parse_arxiv_input`` / ``parse_local_archive`` / ``parse_local_html`` turn raw
+input into the typed queries consumed by the unified ingestion signature
+``(params, query, sections, dir)``; :func:`collect_sections` normalizes the
+``--sections`` filter values.
+"""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 from urllib.parse import urlparse
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from pydantic import BaseModel, Field
+
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import UserInputError
-from arxiv2md_beta.schemas import ArxivQuery, LocalArchiveQuery, LocalHtmlQuery
-from arxiv2md_beta.settings import get_settings
+
+
+class ArxivQuery(BaseModel):
+    """Parsed arXiv query details."""
+
+    input_text: str
+    arxiv_id: str
+    version: str | None = None
+    html_url: str
+    ar5iv_url: str
+
+
+class LocalQueryBase(BaseModel):
+    """Fields shared by every local-file query (archive or HTML)."""
+
+    input_text: str
+    id: UUID
+    cache_dir: Path
+    # Optional metadata override
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    submission_date: str | None = None
+
+
+class LocalArchiveQuery(LocalQueryBase):
+    """Parsed local archive (tar.gz/zip) query details."""
+
+    archive_path: Path
+    archive_type: Literal["tar.gz", "tgz", "zip"]
+
+
+class LocalHtmlQuery(LocalQueryBase):
+    """Parsed local HTML file query details."""
+
+    html_path: Path
+    source: str = "Local"  # Source identifier (e.g., "ScienceRobotics", "Local")
+
 
 _ARXIV_PATH_KINDS: Final = {"abs", "pdf", "html"}
 # Old-style ids also come classified ("math.GT/0309136") — the subject class
@@ -204,6 +249,16 @@ def is_local_archive_path(input_text: str) -> bool:
         pass
 
     return False
+
+
+def collect_sections(sections_csv: str | None, section_list: list[str] | None) -> list[str]:
+    """Collect section filters from comma-separated string and repeated --section values."""
+    values: list[str] = []
+    if sections_csv:
+        values.extend(sections_csv.split(","))
+    if section_list:
+        values.extend(section_list)
+    return [value.strip() for value in values if value and value.strip()]
 
 
 def _get_archive_type(path: Path) -> str | None:

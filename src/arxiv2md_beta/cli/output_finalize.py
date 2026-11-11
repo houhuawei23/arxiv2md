@@ -11,8 +11,8 @@ import json
 from pathlib import Path
 
 from arxiv2md_beta.ingestion.finalize.persist import persist_ingestion_output
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 from arxiv2md_beta.utils.logging_config import get_logger
 
 logger = get_logger()

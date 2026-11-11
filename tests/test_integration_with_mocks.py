@@ -139,6 +139,7 @@ async def test_latex_ir_migration_flow_on_fixture(tmp_path):
     """
     from pathlib import Path
 
+    from arxiv2md_beta.config import get_settings
     from arxiv2md_beta.ir import (
         FigureReorderPass,
         LaTeXBuilder,
@@ -151,7 +152,6 @@ async def test_latex_ir_migration_flow_on_fixture(tmp_path):
     from arxiv2md_beta.ir.emitters.json_emitter import JsonEmitter
     from arxiv2md_beta.ir.resolvers import ImageResolver
     from arxiv2md_beta.output.markdown.utils import format_markdown_output
-    from arxiv2md_beta.settings import get_settings
     from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
     tex_path = Path(__file__).resolve().parent / "fixtures" / "sample_paper.tex"

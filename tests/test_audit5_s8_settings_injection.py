@@ -21,8 +21,8 @@ from pathlib import Path
 import pytest
 
 from arxiv2md_beta.cli.runner.convert import run_convert_flow
+from arxiv2md_beta.config import get_settings, load_settings, reset_settings_cache
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.settings import get_settings, load_settings, reset_settings_cache
 
 
 def _params_with_output_dir(output_dir: str, tmp_path: Path) -> ConvertParams:
@@ -51,7 +51,7 @@ def _params_with_output_dir(output_dir: str, tmp_path: Path) -> ConvertParams:
 
 class TestSettingsContext:
     def test_injected_settings_visible_inside_context_only(self, tmp_path: Path) -> None:
-        from arxiv2md_beta.settings import settings_context
+        from arxiv2md_beta.config import settings_context
 
         reset_settings_cache()
         injected = load_settings(environment="test", force_reload=True).model_copy(deep=True)
@@ -61,7 +61,7 @@ class TestSettingsContext:
         assert get_settings() is global_before
 
     def test_context_propagates_into_threads_and_tasks(self, tmp_path: Path) -> None:
-        from arxiv2md_beta.settings import settings_context
+        from arxiv2md_beta.config import settings_context
 
         injected = get_settings().model_copy(deep=True)
 

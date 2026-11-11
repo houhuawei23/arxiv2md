@@ -9,8 +9,8 @@ from pathlib import Path
 
 from loguru import logger
 
-from arxiv2md_beta.settings import get_settings
-from arxiv2md_beta.settings.schema import AppSettings
+from arxiv2md_beta.config import get_settings
+from arxiv2md_beta.config.schema import AppSettings
 
 # Schemes that emit fixed internal filenames (paper.md, References.md,
 # Appendix.md, <dir>.pdf) instead of stem-prefixed ones. Single source of

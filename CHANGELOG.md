@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed（2026-11-11：顶层小包按领域溶解——schemas/、query/、settings/ 消失，images 拍平）
+
+行为零变化（每阶段全量 968 passed，ruff + mypy 门禁绿；纯移动/合并 + import 重写，无逻辑改动）。顶层条目 15 → 11，消除「按技术类别组织」的 grab-bag 包：
+
+- **`schemas/` 解散**（130 行空心包）：查询模型 `ArxivQuery`/`LocalArchiveQuery`/`LocalHtmlQuery` 与输入解析合并为 `ingestion/query.py`（输入语义单文件）；`IngestionResult`/`IngestionMetadata` → `ingestion/results.py`；`SCHEMA_VERSION` 常量归位唯一消费者 `ir/emitters/json_emitter.py`（structured.py 此前只剩这一个常量）。
+- **`query/` 按消费者裂解**：`parser.py` + `sections.py` 的解析职能并入 `ingestion/query.py`（查询对象本就是 ingestion 统一签名 `(params, query, sections, dir)` 的组成部分）；`web_urls.py` → `web/urls.py`（`WebQuery` 本就是 Web 语义，web 包不再外向依赖 query）。
+- **`settings/` 并入 `config/`**：`loader.py`/`schema.py` 与其加载的 `default_config.yml`/`environments/` 同处一包——一个关注点不再拆成两个顶级包。
+- **`images/` 拍平为单模块 `images.py`**：35 行的 `extract.py` 胶水内联进 `cli/runner/images.py`（唯一消费者）；`processor.py` 成为顶层模块。
+- **`ir/resolvers/` 单文件包拍平**为 `ir/resolvers.py`。
+- 测试侧确定性修复：`test_user_file_mtime_invalidates_cache` 改用不同长度重写，规避同尺寸文件落进同一 mtime 粒度的偶发假阴性（全量跑约 1/3 概率抖动）。
+- 文档同步：AGENTS.md 模块地图、README 项目结构（顺带删除不存在的 `schemas/json/*.schema.json` 陈旧断言）、architecture.md 总分层图 + 实测包间依赖图。
+
 ### Changed（2026-11-11：包组织按数据流重构——sources/ 源适配层、web/ 独立旁路、ingestion/output 内部分包）
 
 行为零变化（全程 968 passed / 0 failed，ruff + mypy 门禁绿；纯目录移动 + import 重写，无逻辑改动）：

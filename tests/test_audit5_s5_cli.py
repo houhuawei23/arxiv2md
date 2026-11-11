@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from arxiv2md_beta.cli.app import app
 from arxiv2md_beta.cli.params import PaperYmlParams
-from arxiv2md_beta.settings import AppSettings, reset_settings_cache
+from arxiv2md_beta.config import AppSettings, reset_settings_cache
 
 
 def _write_minimal_paper_yml(path: Path) -> None:
@@ -103,7 +103,7 @@ class TestConfigInitMatchesSchema:
 
 
 def _bundle_defaults() -> dict:
-    from arxiv2md_beta.settings.loader import _load_yaml_bytes, _read_resource
+    from arxiv2md_beta.config.loader import _load_yaml_bytes, _read_resource
 
     return _load_yaml_bytes(_read_resource("arxiv2md_beta.config", "default_config.yml"))
 

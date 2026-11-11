@@ -10,7 +10,7 @@ import pytest
 import respx
 from httpx import Response
 
-from arxiv2md_beta.settings import load_settings, reset_settings_cache
+from arxiv2md_beta.config import load_settings, reset_settings_cache
 from tests.fixtures import FIXTURES_DIR
 
 

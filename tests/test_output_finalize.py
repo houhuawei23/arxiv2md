@@ -13,9 +13,9 @@ from arxiv2md_beta.ingestion.finalize.persist import (
     resolve_paper_output_dir,
     write_split_markdown_sidecars,
 )
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.output.layout import build_output_basename
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 
 
 def test_format_output_with_tree() -> None:
@@ -304,12 +304,12 @@ async def test_pdf_fallback_output_swallows_failed_pdf_download(tmp_path: Path) 
     the partial-success contract (PdfFallbackCompleted, exit 7) belongs to the
     caller, and the manifest + directory are still written.
     """
+    from arxiv2md_beta.config import reset_settings_cache
     from arxiv2md_beta.exceptions import NetworkError
     from arxiv2md_beta.ingestion.finalize.persist import pdf_fallback_output
+    from arxiv2md_beta.ingestion.query import ArxivQuery
     from arxiv2md_beta.output.manifest import read_paper_manifest
     from arxiv2md_beta.params import ConvertParams
-    from arxiv2md_beta.schemas.query import ArxivQuery
-    from arxiv2md_beta.settings import reset_settings_cache
 
     reset_settings_cache()
     query = ArxivQuery(

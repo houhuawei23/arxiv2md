@@ -81,7 +81,7 @@ async def test_affiliation_fetch_handles_timeout(tmp_path, monkeypatch):
     r"""The affiliation-only branch must swallow subprocess timeouts too."""
     import subprocess
 
-    from arxiv2md_beta.settings import get_settings
+    from arxiv2md_beta.config import get_settings
 
     async def raise_timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(cmd="pdftex", timeout=45)

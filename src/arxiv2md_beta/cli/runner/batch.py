@@ -70,7 +70,7 @@ def normalize_batch_line(line: str) -> str:
     ``<id>v2`` are different conversions); local paths to their resolved
     string; anything unparsable falls back to the stripped line. Never raises.
     """
-    from arxiv2md_beta.query.parser import parse_arxiv_input
+    from arxiv2md_beta.ingestion.query import parse_arxiv_input
 
     stripped = line.strip()
     try:

@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import IngestionError
+from arxiv2md_beta.ingestion.query import LocalHtmlQuery
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult, LocalHtmlQuery
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.logging_config import get_logger
 
 logger = get_logger()

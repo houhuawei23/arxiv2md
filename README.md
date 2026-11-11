@@ -179,8 +179,6 @@ batch 结束后在输出根增量维护 `download_manifest.json`（totals + entr
 | `paper.assets.json` | 图片路径与 TeX stem 映射（`full` / `all`） |
 | `paper.graph.json` | 异构图节点/边（`all`；节点类型：paper / section / block / asset） |
 
-JSON Schema 随包提供：`arxiv2md_beta/schemas/json/paper.meta.schema.json`、`paper.document.schema.json`。
-
 ```bash
 arxiv2md-beta convert 2501.14622 --structured-output all --emit-graph-csv -o ./out
 ```
@@ -205,7 +203,7 @@ arxiv2md-beta convert 2501.14622 --structured-output all --emit-graph-csv -o ./o
 4. 嵌套环境变量：前缀 `ARXIV2MD_BETA_`，子节用 `__` 连接（如 `ARXIV2MD_BETA_CACHE__DIR`、`ARXIV2MD_BETA_HTTP__FETCH_TIMEOUT_S`）
 5. 命令行覆盖（见 Typer callback 与各子命令选项）
 
-**不再支持**旧版扁平环境变量名（如 `ARXIV2MD_BETA_CACHE_PATH`）；请改用嵌套形式或 YAML。全部配置节及默认值见 `default_config.yml`（app / http / cache / urls / cli_defaults / output_naming / ingestion / parsing / images / logging / features / output），schema 定义在 `settings/schema.py`。常用项：
+**不再支持**旧版扁平环境变量名（如 `ARXIV2MD_BETA_CACHE_PATH`）；请改用嵌套形式或 YAML。全部配置节及默认值见 `default_config.yml`（app / http / cache / urls / cli_defaults / output_naming / ingestion / parsing / images / logging / features / output），schema 定义在 `config/schema.py`。常用项：
 
 | 用途 | 方式 |
 |---|---|
@@ -320,17 +318,15 @@ doc2 = DocumentIR.model_validate_json(json_str)
 arxiv2md-beta/
 ├── src/arxiv2md_beta/
 │   ├── cli/            # 入口层：Typer CLI（app、options、runner/、search_cmd、config_cmd）
+│   ├── ingestion/      # ★ 论文编排：输入语义（query、results）+ orchestrator、latex、local、local_html + build/ + finalize/
+│   ├── web/            # ★ Web 文章旁路：微信/知乎/通用博客抽取（ingest、urls、browser、constants）
 │   ├── network/        # 取源层：HTTP 客户端、统一重试、下载原语、arXiv/Crossref/OpenAlex API
 │   ├── sources/        # ★ 源适配层：html/（ar5iv 解析）、latex/（TeX 工程 + 机构富化）
 │   ├── ir/             # ★ IR 三层：builders/ → transforms/ → emitters/ + 数据模型 + visitor + resolvers
-│   ├── ingestion/      # ★ 论文编排：orchestrator、latex、local、local_html + build/ + finalize/
-│   ├── web/            # ★ Web 文章旁路：微信/知乎/通用博客抽取（ingest、browser、constants）
 │   ├── output/         # ★ 输出层：layout、manifest、quality_gate + markdown/ + metadata/
-│   ├── images/         # 图片下载与处理（processor、extract）
+│   ├── images.py       # 图片下载与处理（process_images_async 唯一入口）
 │   ├── citations/      # bibtex 子命令旁路（models、resolver、formatter、html_parser）
-│   ├── query/          # 输入解析（arXiv ID/URL/本地路径/Web URL 判别）
-│   ├── schemas/        # 数据模型与 JSON Schema（SCHEMA_VERSION="2.0"）
-│   ├── settings/       # Pydantic 配置加载（loader、schema）
+│   ├── config/         # 配置：default_config.yml + environments/ + loader + Pydantic schema
 │   └── utils/          # 日志、进度、文本处理、原子写等基础工具
 ├── tests/              # 测试套件（含 IR 单测与黄金快照回归）
 ├── docs/               # architecture / metadata / OPERATIONS

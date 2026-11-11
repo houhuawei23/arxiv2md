@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 import typer
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.settings import get_settings
 
 
 @dataclass(frozen=True)

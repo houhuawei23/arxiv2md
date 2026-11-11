@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from arxiv2md_beta.images.processor import ProcessedImages, build_latex_image_label_map
+from arxiv2md_beta.images import ProcessedImages, build_latex_image_label_map
 from arxiv2md_beta.sources.latex.tex_source import TexSourceInfo
 
 

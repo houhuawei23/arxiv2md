@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from arxiv2md_beta.config import get_settings
+from arxiv2md_beta.ingestion.query import collect_sections
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.ir.assets import SvgAsset
 from arxiv2md_beta.ir.blocks import FigureIR
 from arxiv2md_beta.ir.document import DocumentIR
@@ -31,9 +34,6 @@ from arxiv2md_beta.output.markdown.utils import (
     format_token_count,
 )
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.query.sections import collect_sections
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
-from arxiv2md_beta.settings import get_settings
 
 # Top-level bullet ("- " / "* " at column 0) marks a reference entry start.
 # Continuation / wrapped lines never begin with a bullet at column 0, so this

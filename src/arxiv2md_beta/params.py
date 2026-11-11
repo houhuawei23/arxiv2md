@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from arxiv2md_beta.config import AppSettings
     from arxiv2md_beta.output.layout import CompletedIdentityIndex
-    from arxiv2md_beta.settings import AppSettings
 
 
 @dataclass(frozen=True)

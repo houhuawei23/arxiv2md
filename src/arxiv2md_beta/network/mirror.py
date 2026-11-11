@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from urllib.parse import urlparse, urlunparse
 
+from arxiv2md_beta.config import get_settings
+from arxiv2md_beta.config.schema import AppSettings
 from arxiv2md_beta.exceptions import NetworkError
-from arxiv2md_beta.settings import get_settings
-from arxiv2md_beta.settings.schema import AppSettings
 
 
 def to_export_mirror(url: str, *, settings: AppSettings | None = None) -> str | None:

@@ -11,9 +11,9 @@ from typing import Any
 
 from loguru import logger
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import Arxiv2mdError, NetworkError
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.sources.latex.tex_source import (
     TexSourceNotFoundError,
     fetch_and_extract_tex_source,
@@ -64,7 +64,7 @@ async def fetch_and_merge_tex_affiliations_for_metadata(
         Dict from :func:`~arxiv2md_beta.network.arxiv_api.fetch_arxiv_metadata` (already
         Atom + OpenAlex enriched).
     arxiv_id
-        Normalized base id (e.g. ``2602.05842``), as from :func:`~arxiv2md_beta.query.parser.parse_arxiv_input`.
+        Normalized base id (e.g. ``2602.05842``), as from :func:`~arxiv2md_beta.ingestion.query.parse_arxiv_input`.
     version
         Optional version suffix (e.g. ``v2``), or ``None`` for latest.
     disable_tqdm

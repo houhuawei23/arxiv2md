@@ -7,11 +7,11 @@ import respx
 from httpx import Response
 
 from arxiv2md_beta.exceptions import NetworkError, UserInputError
+from arxiv2md_beta.ingestion.query import parse_arxiv_input
 from arxiv2md_beta.network.download import cache_dir_for as _cache_dir_for
 from arxiv2md_beta.network.download import is_cache_fresh as _is_cache_fresh
 from arxiv2md_beta.network.fetch import fetch_arxiv_html
 from arxiv2md_beta.network.http import _build_client, get_http_client
-from arxiv2md_beta.query.parser import parse_arxiv_input
 
 
 class TestHttpClient:
@@ -43,7 +43,7 @@ class TestFetchArxivHtml:
     async def test_fetch_with_cache_miss(self, tmp_path, monkeypatch):
         """Test fetching when not in cache."""
         # Mock settings to use temp cache dir
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
 
         monkeypatch.setattr(
             settings_module,
@@ -78,7 +78,7 @@ class TestFetchArxivHtml:
     @pytest.mark.asyncio
     async def test_fetch_404_raises_network_error(self, tmp_path, monkeypatch):
         """Test that 404 raises NetworkError."""
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
         from arxiv2md_beta.network import download as download_module
 
         monkeypatch.setattr(
@@ -114,7 +114,7 @@ class TestFetchArxivHtml:
     @pytest.mark.asyncio
     async def test_fetch_retry_on_server_error(self, tmp_path, monkeypatch):
         """Test retry on 5xx errors."""
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
 
         call_count = 0
 
@@ -195,7 +195,7 @@ class TestCacheHelpers:
 
     def test_cache_dir_for(self, tmp_path, monkeypatch):
         """Test cache directory generation."""
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
 
         monkeypatch.setattr(
             settings_module,
@@ -209,7 +209,7 @@ class TestCacheHelpers:
 
     def test_cache_dir_for_with_version(self, tmp_path, monkeypatch):
         """Test cache directory generation with version."""
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
 
         monkeypatch.setattr(
             settings_module,
@@ -223,7 +223,7 @@ class TestCacheHelpers:
 
     def test_is_cache_fresh(self, tmp_path, monkeypatch):
         """Test cache freshness check."""
-        from arxiv2md_beta import settings as settings_module
+        from arxiv2md_beta import config as settings_module
 
         monkeypatch.setattr(
             settings_module,

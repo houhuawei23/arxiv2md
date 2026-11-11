@@ -6,7 +6,7 @@
 
 **arxiv2md-beta** 是将 arXiv 论文转换为 Markdown 的 Python 工具：HTML 与 LaTeX 两种解析模式、图片下载插入、结构化 JSON 导出，以及微信公众号 / 知乎专栏 / 通用博客页抓取。
 
-- **按数据流分层的包组织**：`network`（取源）→ `sources`（源适配：解析为契约对象）→ `ir`（构建/变换/发射）→ `ingestion`（论文编排）→ `output`（落盘）；`web/` 是与论文管线并行的独立抽取旁路。
+- **按数据流分层的包组织**：`network`（取源）→ `sources`（源适配：解析为契约对象）→ `ir`（构建/变换/发射）→ `ingestion`（论文编排 + 输入语义）→ `output`（落盘）；`web/` 是与论文管线并行的独立抽取旁路；`config/`（YAML + loader + schema）与 `utils/` 为横切基础层。
 - **新增功能请优先在 `ir/` 中实现**（新 Pass、新 Emitter、或 Builder 内抽取）。
 - 错误处理：loguru 日志（按次落盘）、Rich 进度条与表格、类型化异常 + 稳定退出码。
 
@@ -91,10 +91,12 @@ src/arxiv2md_beta/
 │   │   ├── json_emitter.py#   JsonEmitter → paper.{meta,document,assets,graph}.json
 │   │   ├── escapes.py     #   Markdown 转义共享
 │   │   └── base.py        #   IREmitter 抽象基类
-│   └── resolvers/images.py    # ImageResolver：构建期图片路径多策略回退（exact→stem→index→path_map）
+│   └── resolvers.py       # ImageResolver：构建期图片路径多策略回退（exact→stem→index→path_map）
 │
 ├── ingestion/             # ★ 论文编排层（四路论文输入统一 (params, query, sections, dir) 签名）
 │   ├── __init__.py        # 导出 ingest_paper（= 远程 LaTeX 入口；HTML 用 Orchestrator）
+│   ├── query.py           # 输入语义：ArxivQuery / LocalArchiveQuery / LocalHtmlQuery 模型 + parse_arxiv_input 等解析 + collect_sections
+│   ├── results.py         # IngestionResult / IngestionMetadata（编排层输出契约）
 │   ├── orchestrator.py    # IngestionOrchestrator：远程 HTML 三阶段 run()，CPU 步骤 to_thread 卸载
 │   ├── latex.py           # 远程 LaTeX 流程（ingest_paper）
 │   ├── local.py           # 本地 TeX/HTML 归档（自动探测）
@@ -108,12 +110,11 @@ src/arxiv2md_beta/
 │
 ├── web/                   # ★ Web 文章旁路（微信/知乎/通用博客；独立于论文 IR 管线）
 │   ├── ingest.py          # ingest_web_article → <slug>/index.md（trafilatura / 专用抽取器）
+│   ├── urls.py            # Web URL 判别与 WebQuery 解析（wechat / zhihu / webpage）
 │   ├── browser.py         # Playwright 无头渲染（channel="chrome"，知乎 403 降级）
 │   └── constants.py       # CHROME_USER_AGENT 单一来源
 │
-├── images/                # 图片处理
-│   ├── processor.py       # process_images_async（唯一入口）：下载 / PDF→PNG(进程池) / TikZ / EPS
-│   └── extract.py         # 仅提取图片的 CLI/API 入口（images 子命令）
+├── images.py              # 图片处理：process_images_async（唯一入口）：下载 / PDF→PNG(进程池) / TikZ / EPS（images 子命令流程在 cli/runner/images.py）
 │
 ├── output/                # ★ 输出层（后处理单次单层）
 │   ├── layout.py          # 三种命名方案（arxiv-ym / paper-pipeline / classic）
@@ -130,22 +131,11 @@ src/arxiv2md_beta/
 ├── citations/             # bibtex 子命令专用旁路（不接入 convert 主流程）
 │   ├── models.py / resolver.py / formatter.py / html_parser.py
 │
-├── query/                 # 输入解析
-│   ├── parser.py          # arXiv ID / URL / 本地路径解析
-│   ├── web_urls.py        # Web URL 判别（arxiv / wechat / zhihu / generic）
-│   └── sections.py        # --sections 解析
-│
-├── schemas/               # 数据模型与 JSON Schema
-│   ├── ingestion.py       # IngestionResult / IngestionMetadata
-│   ├── structured.py      # SCHEMA_VERSION="2.0" + coarse 导出模型
-│   ├── query.py           # 查询模型（LocalQueryBase 等）
-│   └── json/              # paper.meta / paper.document JSON Schema 文件
-│
-├── settings/              # 配置加载
-│   ├── loader.py          # 深度合并链（手写 deep_merge，列表替换）
-│   └── schema.py          # 12 个配置 section 的 Pydantic 模型
-│
-├── config/                # 打包的 default_config.yml（uv_build 自动收进 wheel）
+├── config/                # ★ 配置层：YAML 数据与加载器/schema 同处一包
+│   ├── default_config.yml #   打包默认配置（uv_build 自动收进 wheel）
+│   ├── environments/      #   环境 profile（development / production / test）
+│   ├── loader.py          #   深度合并链（手写 deep_merge，列表替换）+ 环境变量叠加
+│   └── schema.py          #   12 个配置 section 的 Pydantic 模型
 │
 └── utils/                 # 基础工具：logging_config、progress、performance(timed_operation)、
                            # text(姓名匹配/去重/括号配平/citation 姓氏提取)、atomic_io、concurrency、arxiv_ids 等
@@ -155,7 +145,7 @@ src/arxiv2md_beta/
 
 详细设计（数据流、管线顺序、异常体系、设计约束、技术债）见 [`docs/architecture.md`](docs/architecture.md)。核心事实速记：
 
-- **数据流分层**：`cli → ingestion/web → {network → sources → ir → output}`。包间依赖无环；`ir/builders` 是唯一允许接触格式细节的 ir 成员（前端桥，依赖 sources 按设计）。
+- **数据流分层**：`cli → ingestion/web → {network → sources → ir → output}`。包间依赖无环；`ir/builders` 是唯一允许接触格式细节的 ir 成员（前端桥，依赖 sources 按设计）。输入语义（查询模型 + 解析）在 `ingestion/query.py`，输出契约在 `ingestion/results.py`。
 - **唯一管线工厂** `ir/transforms/pipeline.py::build_default_pipeline(parser=…)`，实际顺序：
   `[latex: SectionNumbering] → [SectionFilter?] → [remove_refs 过滤] → Numbering（编号+锚点+链接重定向，单一来源）→ FigureReorder`。
   没有独立 `AnchorPass`（已并入 `NumberingPass`）。
@@ -200,7 +190,7 @@ mypy src/arxiv2md_beta
 
 ## 配置
 
-见打包的 `src/arxiv2md_beta/config/default_config.yml` 与 `environments/*.yml`（schema 在 `settings/schema.py`）。合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile > 默认 YAML**。
+见打包的 `src/arxiv2md_beta/config/default_config.yml` 与 `environments/*.yml`（schema 在 `config/schema.py`）。合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile > 默认 YAML**。
 
 | 用途 | 示例 |
 |------|------|
@@ -229,5 +219,5 @@ mypy src/arxiv2md_beta
 - `build_default_pipeline` 是唯一管线来源，新路径不得手搓 `PassPipeline`
 - 包组织遵循数据流分层：新取源逻辑进 `sources/`，新输出格式进 `ir/emitters/` + `output/`，Web 抽取进 `web/`；新增包间依赖前先对照 AGENTS.md 的分层方向
 - 新增可选依赖后，用户级 `uv tool` 环境不会自动获得——按 `docs/OPERATIONS.md` 重装（`--with` 清单要全）
-- Pydantic 模型：跨层契约在 `contracts.py`，导出模型在 `schemas/`，IR 在 `ir/`
+- Pydantic 模型：跨层契约在 `contracts.py`，输入/输出契约在 `ingestion/query.py` 与 `ingestion/results.py`，IR 在 `ir/`
 - 提交前本地 hook 会运行 secret leak 扫描与 `pre-commit run`；CHANGELOG 记录用户可见变更

@@ -138,7 +138,7 @@ class TestConfigValidateRestoresSettings:
         monkeypatch.setattr("arxiv2md_beta.cli.config_cmd.load_settings", broken_load)
         # _validate_config_file imports set_settings from settings at call time
         monkeypatch.setattr(
-            "arxiv2md_beta.settings.set_settings",
+            "arxiv2md_beta.config.set_settings",
             lambda s: applied.setdefault("restored", s),
         )
 

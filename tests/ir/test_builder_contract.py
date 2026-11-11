@@ -22,12 +22,12 @@ from pathlib import Path
 
 import pytest
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.ir import DocumentIR, HTMLBuilder, LaTeXBuilder
 from arxiv2md_beta.ir.emitters.markdown import _CITATION_NUM_RE, MarkdownEmitter
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
 from arxiv2md_beta.ir.visitor import IRVisitor, walk
-from arxiv2md_beta.settings import get_settings
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 

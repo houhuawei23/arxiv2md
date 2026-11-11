@@ -17,9 +17,9 @@ from pdf2image import convert_from_path
 from pdf2image.exceptions import PDFPopplerTimeoutError
 from PIL import Image, ImageChops
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import ImageProcessingError, PDFConversionError
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.concurrency import concurrency_slot
 from arxiv2md_beta.utils.progress import iterable_task_progress
 

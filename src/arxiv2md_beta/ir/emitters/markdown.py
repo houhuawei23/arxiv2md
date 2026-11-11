@@ -125,7 +125,7 @@ class MarkdownEmitter(IREmitter):
         self.linked_citations = linked_citations
         self.remove_inline_citations = remove_inline_citations
         if include_anchors is None:
-            from arxiv2md_beta.settings import get_settings
+            from arxiv2md_beta.config import get_settings
 
             include_anchors = get_settings().output.include_anchors
         self.include_anchors = include_anchors

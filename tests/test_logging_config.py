@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.settings import load_settings, reset_settings_cache
+from arxiv2md_beta.config import load_settings, reset_settings_cache
 from arxiv2md_beta.utils.logging_config import (
     configure_logging,
     log_run_result,

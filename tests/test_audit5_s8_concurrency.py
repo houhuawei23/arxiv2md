@@ -12,7 +12,7 @@ from __future__ import annotations
 from typer.testing import CliRunner
 
 from arxiv2md_beta.cli.app import app
-from arxiv2md_beta.settings import reset_settings_cache
+from arxiv2md_beta.config import reset_settings_cache
 
 
 def _invoke_convert(extra_args: list[str], monkeypatch) -> list:  # type: ignore[no-untyped-def]
@@ -40,7 +40,7 @@ class TestConvertConcurrency:
     def test_default_leaves_configured_value(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
         captured = _invoke_convert([], monkeypatch)
         assert captured[0].concurrency is None
-        from arxiv2md_beta.settings import get_settings
+        from arxiv2md_beta.config import get_settings
 
         assert get_settings().images.max_concurrency == 4  # bundled default
 

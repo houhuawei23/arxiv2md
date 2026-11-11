@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from arxiv2md_beta.query.parser import parse_arxiv_input
+from arxiv2md_beta.ingestion.query import parse_arxiv_input
 
 
 class TestQueryParserBenchmarks:

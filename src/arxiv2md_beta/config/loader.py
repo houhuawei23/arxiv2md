@@ -15,8 +15,8 @@ import yaml
 from loguru import logger
 from pydantic import ValidationError
 
+from arxiv2md_beta.config.schema import AppSettings
 from arxiv2md_beta.exceptions import UserInputError
-from arxiv2md_beta.settings.schema import AppSettings
 
 _SETTINGS: AppSettings | None = None
 _LAST_LOAD_KEY: tuple[Any, ...] | None = None

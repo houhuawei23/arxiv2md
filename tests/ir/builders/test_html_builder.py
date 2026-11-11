@@ -8,7 +8,7 @@ import pytest
 
 from arxiv2md_beta.ir.builders.html import HTMLBuilder, _normalize_math_latex
 from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
-from arxiv2md_beta.ir.resolvers.images import ImageResolver
+from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms.numbering import NumberingPass
 
 

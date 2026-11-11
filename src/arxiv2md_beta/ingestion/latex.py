@@ -6,11 +6,11 @@ import asyncio
 from pathlib import Path
 from typing import Any, cast
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import ParseError
+from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.network.arxiv_api import author_display_names_from_metadata, fetch_arxiv_metadata
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.sources.latex.enrichment import merge_tex_affiliations_if_configured
 from arxiv2md_beta.sources.latex.tex_source import TexSourceNotFoundError, fetch_and_extract_tex_source
 from arxiv2md_beta.utils.logging_config import get_logger

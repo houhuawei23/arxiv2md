@@ -27,13 +27,13 @@ from pathlib import Path
 
 import pytest
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.ir import (
     LaTeXBuilder,
 )
 from arxiv2md_beta.ir.emitters.json_emitter import JsonEmitter
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_paper.tex"

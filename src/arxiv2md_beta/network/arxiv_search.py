@@ -15,10 +15,10 @@ import re
 from typing import Any
 from urllib.parse import quote
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import UserInputError
 from arxiv2md_beta.network.arxiv_api import parse_api_entries
 from arxiv2md_beta.network.retry import request_with_retries
-from arxiv2md_beta.settings import get_settings
 
 _FIELD_PREFIX_RE = re.compile(r"\b(ti|au|abs|all|cat|id|co|jr):")
 _VALID_FIELDS = ("ti", "all", "abs")
