@@ -34,6 +34,12 @@ def _format_authors(authors: list[str]) -> str:
     # BibTeX uses "and" separator
     formatted = []
     for author in authors:
+        # Already "Last, First" (e.g. Crossref authors from
+        # citations/resolver.py) — use as-is; space-splitting would mangle
+        # it to "First, Last," (audit6 B1).
+        if "," in author:
+            formatted.append(author.strip())
+            continue
         # Try to convert "First Last" to "Last, First"
         parts = author.strip().split()
         if len(parts) >= 2:

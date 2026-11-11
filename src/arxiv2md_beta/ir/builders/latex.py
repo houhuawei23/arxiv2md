@@ -41,7 +41,8 @@ from arxiv2md_beta.ir.builders._table_spans import (
     expand_table_spans,
 )
 from arxiv2md_beta.ir.builders.base import IRBuilder
-from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR
+from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, FootnoteIR, PaperMetadata, SectionIR
+from arxiv2md_beta.ir.emitters.escapes import escape_html_attr
 from arxiv2md_beta.ir.inlines import (
     BreakIR,
     EmphasisIR,
@@ -128,6 +129,18 @@ _LABEL_IN_MATH_RE = re.compile(r"\\label\{[^}]*\}")
 # lossless. A bare trailing length/control-sequence (``\baselineskip``) is fine:
 # Pandoc ignores unknown control sequences.
 _GLUE_STRIP_RE = re.compile(r"\\(?:v|h|m)skip(?:\s*\{[^{}]*\})?")
+
+
+def _clamp_heading_level(raw_level: int) -> int:
+    r"""Clamp a Pandoc header level into ``HeadingIR``'s 1–6 range, +1-shifted.
+
+    Pandoc emits level 0 for ``\\part``/``\\chapter`` and levels ≥ 6 for deep
+    ``\\subsubsection`` nesting; ``HeadingIR.level`` is ``Field(ge=1, le=6)``,
+    so an unclamped nested Header crashed validation (pydantic ValidationError)
+    and drifted the ``#`` depth for the same ``\\section`` depending on whether
+    it landed top-level or inside a Div/BlockQuote (audit6 B3).
+    """
+    return max(1, min(6, raw_level + 1))
 
 
 def _ref_entry_placeholder() -> ParagraphIR:
@@ -274,6 +287,25 @@ def _strip_false_conditionals(tex: str) -> str:
     return "".join(out)
 
 
+def _strip_glue_primitives(tex: str) -> str:
+    r"""Remove ``\vskip``/``\hskip``/``\mskip`` outside verbatim material.
+
+    Same ``_build_ignored_mask`` protection as ``_strip_false_conditionals``:
+    an unmasked ``re.sub`` rewrote the literals inside verbatim/lstlisting
+    code samples, silently corrupting them (audit6 B11).
+    """
+    ignored = _build_ignored_mask(tex)
+    out: list[str] = []
+    pos = 0
+    for m in _GLUE_STRIP_RE.finditer(tex):
+        if ignored[m.start()]:
+            continue
+        out.append(tex[pos : m.start()])
+        pos = m.end()
+    out.append(tex[pos:])
+    return "".join(out)
+
+
 def _sanitize_tex_for_pandoc(tex_content: str) -> str:
     r"""Normalize LaTeX that Pandoc's reader rejects but LaTeX accepts.
 
@@ -283,7 +315,8 @@ def _sanitize_tex_for_pandoc(tex_content: str) -> str:
     * Macro-definition families whose name token sits on the line *after* the
       keyword (``\DeclareRobustCommand\n  \foo{...}``) — otherwise Pandoc aborts
       with a misleading "expecting end of input" at line 1.
-    * TeX glue primitives ``\vskip``/``\hskip``/``\mskip`` (see ``_GLUE_STRIP_RE``).
+    * TeX glue primitives ``\vskip``/``\hskip``/``\mskip`` (see
+      ``_strip_glue_primitives``).
     * Statically-false conditionals ``\if0``/``\iffalse`` (see
       ``_strip_false_conditionals``).
 
@@ -298,7 +331,7 @@ def _sanitize_tex_for_pandoc(tex_content: str) -> str:
         Sanitized content (same text unless a fix-up applied).
     """
     tex = _SPLIT_DEF_NAME_RE.sub(r"\1 ", tex_content)
-    tex = _GLUE_STRIP_RE.sub("", tex)
+    tex = _strip_glue_primitives(tex)
     tex = _strip_false_conditionals(tex)
     return tex
 
@@ -320,14 +353,27 @@ class LaTeXBuilder(IRBuilder):
         self,
         image_map: dict[str, Path] | None = None,
         image_resolver: ImageResolver | None = None,
+        include_anchors: bool | None = None,
     ) -> None:
         self.image_map: dict[str, Path] = image_map or {}
         self._image_resolver = image_resolver or ImageResolver(
             path_map=self.image_map,
         )
-        # Footnote state — flushed at block boundaries
+        # Footnote state — flushed at block boundaries. Definitions collect on
+        # ``_footnote_defs`` and ride out on ``DocumentIR.footnotes`` so the
+        # MarkdownEmitter can emit real ``[^N]:`` definitions (audit6 B2);
+        # previously the content blocks were appended right after the marker,
+        # leaving every ``[^N]`` dangling.
         self._pending_footnotes: deque[tuple[int, list[dict]]] = deque()
         self._footnote_counter: int = 0
+        self._footnote_defs: list[FootnoteIR] = []
+        # Span ``<a id>`` anchors are emitted only when the output wants them,
+        # same flag the MarkdownEmitter honors (audit6 B17).
+        if include_anchors is None:
+            from arxiv2md_beta.settings import get_settings
+
+            include_anchors = get_settings().output.include_anchors
+        self._include_anchors = include_anchors
         # base_dir for extension probing when an image src is extensionless
         # (LaTeX ``\includegraphics`` allows omitting the extension).
         self._base_dir: Path | None = None
@@ -363,8 +409,14 @@ class LaTeXBuilder(IRBuilder):
         """
         arxiv_id = kwargs.get("arxiv_id", "")
         title: str | None = kwargs.get("title")
-        authors: list[str] = kwargs.get("authors", [])
+        authors: list[str] = kwargs.get("authors") or []
         abstract_text: str | None = kwargs.get("abstract")
+
+        # Per-build footnote state (a builder instance may serve several
+        # build() calls in tests).
+        self._pending_footnotes.clear()
+        self._footnote_counter = 0
+        self._footnote_defs = []
 
         tex_content = cast("str", source)
         base_dir = kwargs.get("base_dir")
@@ -438,7 +490,7 @@ class LaTeXBuilder(IRBuilder):
         # ``_build_sections`` so ``split_ir_sections`` can route it to the
         # References.md sidecar — matching the HTML builder contract (where
         # references stay in ``doc.sections`` (there is no separate bibliography field).
-        sections = self._build_sections(blocks)
+        sections, leading_blocks = self._build_sections(blocks)
 
         # Pandoc places \begin{abstract} content in meta.abstract (a string),
         # not in the block stream. Synthesize a paragraph so the MarkdownEmitter
@@ -456,7 +508,12 @@ class LaTeXBuilder(IRBuilder):
                 parser="latex",
             ),
             abstract=abstract_blocks,
+            # Pre-header content (non-standard abstracts, dedications,
+            # equal-contribution notes) used to be discarded (audit6 B13);
+            # it lands in front matter instead, emitted before the abstract.
+            front_matter=self._blocks_from_pandoc(leading_blocks),
             sections=sections,
+            footnotes=self._footnote_defs,
         )
 
     # ------------------------------------------------------------------
@@ -504,15 +561,19 @@ class LaTeXBuilder(IRBuilder):
     # Block-level conversion
     # ------------------------------------------------------------------
 
-    def _build_sections(self, blocks: list[dict]) -> list[SectionIR]:
-        """Split a flat list of Pandoc blocks into a flat list of SectionIR.
+    def _build_sections(self, blocks: list[dict]) -> tuple[list[SectionIR], list[dict]]:
+        """Split a flat list of Pandoc blocks into (flat sections, pre-header blocks).
 
         Parent-child hierarchy is built separately by _build_section_hierarchy.
         Sections are appended in document order; the bibliography Div
         (thebibliography) is materialized as a top-level References section so
-        split_ir_sections can route it to the sidecar.
+        split_ir_sections can route it to the sidecar. Blocks appearing before
+        the first header are returned separately so the caller can rescue them
+        into front matter instead of silently dropping them (audit6 B13).
         """
         sections: list[SectionIR] = []
+        leading_blocks: list[dict] = []
+        saw_header = False
 
         current_blocks: list[dict] = []
         current_header: tuple[int, str, str, bool] | None = None  # level, title, anchor, unnumbered
@@ -520,9 +581,16 @@ class LaTeXBuilder(IRBuilder):
         def _flush_section() -> SectionIR | None:
             nonlocal current_blocks, current_header
             if current_header is None:
-                # No heading seen yet: skip — pre-header blocks such as
-                # permission notices and maketitle artifacts belong to
-                # front matter, not to a real section.
+                # Only blocks BEFORE the first header are rescued (audit6
+                # B13: real content — non-standard abstract, dedication,
+                # equal-contribution notes — used to be dropped here); the
+                # caller turns them into front matter. Post-bibliography
+                # leftovers keep the tail fallback at the bottom of this
+                # method, and a document with no headers at all keeps its
+                # single unnamed level-1 section.
+                if not saw_header and current_blocks:
+                    leading_blocks.extend(current_blocks)
+                    current_blocks = []
                 return None
             level, title, anchor, unnumbered = current_header
             sec = SectionIR(
@@ -541,7 +609,7 @@ class LaTeXBuilder(IRBuilder):
             if t == "Header":
                 c: Any = blk.get("c", [1, ["", [], []], []])
                 raw_level = c[0] if isinstance(c, list) and len(c) > 0 else 1
-                level = max(1, min(6, raw_level + 1))
+                level = _clamp_heading_level(raw_level)
                 attrs = c[1] if isinstance(c, list) and len(c) > 1 else ["", [], []]
                 anchor = _pandoc_attrs_id(attrs)
                 classes = _pandoc_attrs_classes(attrs)
@@ -552,11 +620,8 @@ class LaTeXBuilder(IRBuilder):
                 sec = _flush_section()
                 if sec:
                     sections.append(sec)
-                else:
-                    # First heading: discard any pre-header blocks
-                    # (permission notices, maketitle artifacts).
-                    current_blocks = []
 
+                saw_header = True
                 current_header = (level, title, anchor, unnumbered)
             elif self._is_thebibliography_div(blk):
                 c_list = blk.get("c", [["", [], []], []])
@@ -646,17 +711,23 @@ class LaTeXBuilder(IRBuilder):
                 )
             )
             current_blocks = []
-        if not sections and current_blocks:
+        if not sections and (current_blocks or leading_blocks):
+            # No headers at all: keep the historical single unnamed level-1
+            # section — the front-matter rescue only applies when real
+            # sections exist, otherwise the sections tree and
+            # split_ir_sections would see an empty document.
             sections.append(
                 SectionIR(
                     title="",
                     level=1,
-                    blocks=self._blocks_from_pandoc(current_blocks),
+                    blocks=self._blocks_from_pandoc([*leading_blocks, *current_blocks]),
                 )
             )
+            leading_blocks = []
+            current_blocks = []
 
         sections = self._build_section_hierarchy(sections)
-        return sections
+        return sections, leading_blocks
 
     @staticmethod
     def _build_section_hierarchy(flat_sections: list[SectionIR]) -> list[SectionIR]:
@@ -743,22 +814,12 @@ class LaTeXBuilder(IRBuilder):
                             fn_ir_blocks.extend(fb_ir)
                         else:
                             fn_ir_blocks.append(fb_ir)
-                # Footnote reference marker. Use a semantic LinkIR(kind="footnote")
-                # so the MarkdownEmitter renders [^N] and other emitters can choose
-                # their own representation. Previously [^N] was baked into a TextIR,
-                # leaking Markdown syntax into the IR.
-                marker = ParagraphIR(
-                    inlines=[
-                        LinkIR(
-                            kind="footnote",
-                            target_id=f"fn-{fn_num}",
-                            inlines=[TextIR(text=str(fn_num))],
-                        )
-                    ],
-                )
-                result.append(marker)
-                for b in fn_ir_blocks:
-                    result.append(b)
+                # audit6 B2: the definition blocks ride on the document
+                # (DocumentIR.footnotes); the MarkdownEmitter renders them as
+                # ``[^N]:`` lines at document end. Appending them to the block
+                # stream here used to blend the content into body text while
+                # the ``[^N]`` reference stayed undefined.
+                self._footnote_defs.append(FootnoteIR(number=fn_num, blocks=fn_ir_blocks))
         return result
 
     def _split_display_math_paragraph(self, inlines: list[InlineUnion]) -> BlockUnion | list[BlockUnion]:
@@ -785,11 +846,15 @@ class LaTeXBuilder(IRBuilder):
             return self._split_display_math_paragraph(inlines)
         elif t == "Header":
             c_list: list[Any] = c if isinstance(c, list) else [1, ["", [], []], []]
-            level = c_list[0] if len(c_list) > 0 else 1
+            raw_level = c_list[0] if len(c_list) > 0 else 1
             anchor = _pandoc_attrs_id(c_list[1])
             inlines = self._inlines_from_pandoc(c_list[2] if len(c_list) > 2 else [])
             return HeadingIR(
-                level=level,
+                # Same clamp as the top-level branch: a nested Header with a
+                # raw level (pandoc emits 0 for \part/\chapter) used to raise
+                # HeadingIR's ValidationError and kill the whole build
+                # (audit6 B3).
+                level=_clamp_heading_level(raw_level),
                 inlines=inlines,
                 anchor=anchor if anchor else None,
             )
@@ -1088,19 +1153,33 @@ class LaTeXBuilder(IRBuilder):
                 return cite_link
             return inner if inner else None
         elif t == "Note":
-            # Footnote: Pandoc Note contains [Blocks]
+            # Footnote: Pandoc Note contains [Blocks]. The reference marker is
+            # a semantic LinkIR(kind="footnote") rendered inline as ``[^N]``
+            # (audit6 B2 — previously a SuperscriptIR here PLUS a separate
+            # marker paragraph after the block, while the content blocks were
+            # appended as ordinary body text with no ``[^N]:`` definition).
             note_blocks = c if isinstance(c, list) else []
             self._footnote_counter += 1
             fn_num = self._footnote_counter
             self._pending_footnotes.append((fn_num, note_blocks))
-            return SuperscriptIR(inlines=[TextIR(text=str(fn_num))])
+            return LinkIR(
+                kind="footnote",
+                target_id=f"fn-{fn_num}",
+                inlines=[TextIR(text=str(fn_num))],
+            )
         elif t == "Span":
             c_list = c if isinstance(c, list) else [["", [], []], []]
             attrs = c_list[0] if len(c_list) > 0 else ["", [], []]
             inner = self._inlines_from_pandoc(c_list[1] if len(c_list) > 1 else [])
             anchor = _pandoc_attrs_id(attrs)
-            if anchor:
-                inner.insert(0, RawInlineIR(format="html", content=f'<a id="{anchor}"></a>'))
+            if anchor and self._include_anchors:
+                # audit6 B17: honor include_anchors (same flag the Markdown
+                # emitter uses) and HTML-escape the attribute value — a raw
+                # anchor containing a quote used to break the attribute and
+                # swallow the text after it. Duplicate-id avoidance vs
+                # NumberingPass slugs lives in NumberingPass._prescan_anchors,
+                # which now registers these ids before minting new slugs.
+                inner.insert(0, RawInlineIR(format="html", content=f'<a id="{escape_html_attr(anchor)}"></a>'))
             return inner
         else:
             return None

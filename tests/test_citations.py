@@ -362,6 +362,50 @@ class TestCrossrefTitleExtraction:
         assert entry.authors == ["Liu, Jun", "van der Berg, Sanne", "Chen, Y. Jr."]
         assert entry.key.startswith("liu2019")
 
+    def test_comma_authors_survive_bibtex_formatting(self):
+        """audit6 B1: resolver→formatter chain with "Family, Given" names.
+
+        _format_authors used to space-split every author, turning the
+        Crossref "Berg, S." shape into "S., Berg," in the BibTeX author
+        field.
+        """
+        from arxiv2md_beta.citations.models import CitationEntry
+
+        entry = CitationEntry(
+            key="berg2020",
+            title="Comma Names",
+            authors=["Berg, S.", "Smith, John Jr."],
+            year="2020",
+        )
+        bibtex = format_bibtex_entry(entry)
+        assert "author = {Berg, S. and Smith, John Jr.}," in bibtex
+
+    def test_resolve_by_doi_swallows_unexpected_exceptions(self):
+        """audit6 B15: an unexpected error on one DOI must not fail the batch."""
+        import asyncio
+        from unittest.mock import patch
+
+        from arxiv2md_beta.citations.models import ParsedCitation
+        from arxiv2md_beta.citations.resolver import CitationResolver
+
+        async def run():
+            async def fake_fetch(doi, **kwargs):
+                raise RuntimeError("crossref exploded")
+
+            resolver = CitationResolver()
+            parsed = ParsedCitation(key="x", text="x", identifiers={"doi": "10.1234/boom"})
+            with patch(
+                "arxiv2md_beta.citations.resolver.fetch_crossref_metadata",
+                side_effect=fake_fetch,
+            ):
+                return await resolver.resolve_citation(parsed, 0)
+
+        # The exception must not propagate (it used to fail the whole
+        # asyncio.gather batch); resolve_citation falls back to the
+        # parsed-text entry instead.
+        entry = asyncio.run(run())
+        assert entry is not None and entry.entry_type == "misc"
+
     def test_title_falls_back_to_container_when_absent(self):
         import asyncio
         from unittest.mock import patch

@@ -288,3 +288,70 @@ class TestDuplicateFigureIds:
         # the BODY figure moved directly after its citation
         assert blocks[2].caption[0].text == "Figure 1: body"
         assert blocks[1].inlines[0].text == "See Figure 1 now."
+
+
+class TestLinkKindFilter:
+    """audit6 B18: only kind=="internal" links count as figure citations.
+
+    External URLs and citation/footnote links carry their own target_id
+    vocabulary ("ref-N", "fn-N", raw URLs); treating them as label matches
+    could reorder a figure onto an unrelated paragraph whose label collides.
+    """
+
+    def _doc_with(self, blocks):
+        return DocumentIR(
+            metadata=PaperMetadata(arxiv_id="test"),
+            sections=[SectionIR(title="Test", level=1, blocks=list(blocks))],
+        )
+
+    def test_citation_link_target_does_not_move_figure(self) -> None:
+        doc = self._doc_with(
+            [
+                # A citation link whose target_id coincidentally equals the
+                # figure label — must NOT count as a figure citation.
+                ParagraphIR(
+                    inlines=[
+                        LinkIR(kind="citation", target_id="fig:setup", inlines=[TextIR(text="7")]),
+                    ]
+                ),
+                ParagraphIR(inlines=[TextIR(text="tail")]),
+                FigureIR(
+                    figure_id="fig:setup",
+                    label="fig:setup",
+                    anchor="fig:setup",
+                    images=[ImageRefIR(src="./setup.png")],
+                    caption=[],
+                ),
+            ]
+        )
+        FigureReorderPass().run(doc)
+        blocks = doc.sections[0].blocks
+        assert blocks[0].type == "paragraph"  # figure stayed after "tail"
+        assert blocks[2].type == "figure"
+
+    def test_external_link_target_does_not_move_figure(self) -> None:
+        doc = self._doc_with(
+            [
+                ParagraphIR(
+                    inlines=[
+                        LinkIR(
+                            kind="external",
+                            url="https://example.com/fig:setup",
+                            target_id="fig:setup",
+                            inlines=[TextIR(text="link")],
+                        ),
+                    ]
+                ),
+                ParagraphIR(inlines=[TextIR(text="tail")]),
+                FigureIR(
+                    figure_id="fig:setup",
+                    label="fig:setup",
+                    anchor="fig:setup",
+                    images=[ImageRefIR(src="./setup.png")],
+                    caption=[],
+                ),
+            ]
+        )
+        FigureReorderPass().run(doc)
+        blocks = doc.sections[0].blocks
+        assert blocks[2].type == "figure"

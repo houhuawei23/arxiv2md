@@ -133,6 +133,26 @@ def test_cjk_long_title_truncated_by_utf8_bytes(tmp_path: Path) -> None:
     assert len(d.name.encode("utf-8")) <= 255
 
 
+def test_basename_total_check_counts_bytes_not_chars(tmp_path: Path) -> None:
+    """audit6 B6: the total-length check must use bytes like the segment truncation.
+
+    A CJK title passes the old character-count check while date + source +
+    title exceed the 255-byte filesystem limit (mkdir ENAMETOOLONG): 220
+    UTF-8 bytes of CJK is only ~73 characters.
+    """
+    from arxiv2md_beta.output.layout import build_output_basename, create_paper_output_dir
+
+    source = "S" * 90  # sanitized to 80 bytes
+    title = "基于多尺度时序建模的长文本自动摘要方法研究" * 5  # ~2150 bytes → 220 after sanitize
+
+    basename = build_output_basename("20260101", title, source=source)
+    assert len(basename.encode("utf-8")) <= 255, f"{len(basename.encode('utf-8'))} bytes"
+    assert len(basename) < 255, "sanity: chars stay under the limit too, so only the byte check could catch this"
+
+    d = create_paper_output_dir(tmp_path, "20260101", title, source=source)  # must not raise
+    assert len(d.name.encode("utf-8")) <= 255
+
+
 class TestClaimMarkerFallback:
     """audit5 G3-3: no hard-link support must not fail the run.
 

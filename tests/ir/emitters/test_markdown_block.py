@@ -558,3 +558,30 @@ class TestHeadingInsideListItem:
         assert any(ln.strip().startswith("### Details") for ln in lines), out
         # flattened form: the heading text glued onto the item line
         assert "- intro ### Details" not in out
+
+
+class TestLongLinkNotTornByWrap:
+    """audit6 B12: a long link inside a list item must stay intact.
+
+    _wrap_line hard-breaks over-wide tokens at the character level; a break
+    landing inside ``(url)`` tore the Markdown link apart. Link-bearing items
+    are emitted as one long line (same exemption math-bearing items have).
+    """
+
+    def test_long_link_in_list_item_not_broken(self, emitter):
+        url = "https://example.com/" + "a" * 120
+        label = "a very long label for the reference link"
+        item = ParagraphIR(
+            inlines=[
+                TextIR(text="See "),
+                # kind external so the emitter renders [label](url)
+                __import__("arxiv2md_beta.ir.inlines", fromlist=["LinkIR"]).LinkIR(
+                    kind="external", url=url, inlines=[TextIR(text=label)]
+                ),
+            ]
+        )
+        out = emitter._emit_list(ListIR(ordered=False, items=[[item]]))
+        # One physical line; the link's parens must never be torn by a newline.
+        lines = out.split("\n")
+        assert len(lines) == 1
+        assert f"]({url})" in lines[0]

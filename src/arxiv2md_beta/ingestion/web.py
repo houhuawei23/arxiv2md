@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlparse
 
+import yaml
 from bs4 import BeautifulSoup, Tag
 
 from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError
@@ -556,15 +557,24 @@ def _guess_ext(url: str, resp) -> str:
 
 
 def _write_output(article_dir: Path, article: WebArticle) -> None:
-    fm = ["---", f'title: "{_yaml_escape(article.title)}"']
+    # audit6 B7: the hand-rolled front matter broke on real inputs — an
+    # unquoted `source: <url>#frag` turned the fragment into a YAML comment,
+    # and _yaml_escape never escaped backslashes inside its double-quoted
+    # scalars. pyyaml's dumper quotes every shape correctly; insertion order
+    # preserves the old key order and allow_unicode keeps CJK titles literal.
+    meta: dict[str, str] = {"title": article.title}
     if article.account:
-        fm.append(f'account: "{_yaml_escape(article.account)}"')
+        meta["account"] = article.account
     if article.author:
-        fm.append(f'author: "{_yaml_escape(article.author)}"')
+        meta["author"] = article.author
     if article.date:
-        fm.append(f"date: {article.date}")
-    fm += [f"source: {article.source_url}", "---", ""]
-    (article_dir / "index.md").write_text("\n".join(fm) + article.markdown, encoding="utf-8")
+        meta["date"] = article.date
+    meta["source"] = article.source_url
+    fm_lines = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9).splitlines()
+    (article_dir / "index.md").write_text(
+        "\n".join(["---", *fm_lines, "---", ""]) + article.markdown,
+        encoding="utf-8",
+    )
     for w in article.warnings:
         logger.warning(f"[web] {w}")
 
@@ -646,7 +656,3 @@ def _normalize_date(raw: str) -> str:
     raw = raw.strip()
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", raw)
     return m.group(0) if m else ""
-
-
-def _yaml_escape(value: str) -> str:
-    return value.replace('"', "'")

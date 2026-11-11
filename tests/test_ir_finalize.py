@@ -99,3 +99,69 @@ class TestRefAnchorSpacing:
         out = _number_reference_entries(md, include_anchors=False)
         assert "<a id=" not in out
         assert out.split("\n")[0] == "- [1] First entry"
+
+
+class TestNormalizeAbstractShared:
+    """audit6 B8: abstract normalization must run on every ingestion path.
+
+    It used to be private to the remote-HTML orchestrator, so the local
+    archive / local HTML / LaTeX paths still emitted the full abstract under
+    ``--sections Introduction --section-filter-mode include``, and a local
+    HTML abstract with its own ``Abstract`` heading was emitted twice.
+    """
+
+    def _doc(self):
+        from arxiv2md_beta.ir import ParagraphIR, SectionIR
+        from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
+        from arxiv2md_beta.ir.inlines import TextIR
+
+        return DocumentIR(
+            metadata=PaperMetadata(arxiv_id="x", title="T"),
+            abstract=[ParagraphIR(inlines=[TextIR(text="The abstract body.")])],
+            sections=[
+                SectionIR(title="Abstract", level=2, blocks=[ParagraphIR(inlines=[TextIR(text="dup")])]),
+                SectionIR(title="Introduction", level=2, blocks=[ParagraphIR(inlines=[TextIR(text="intro")])]),
+            ],
+        )
+
+    def test_excluded_abstract_is_dropped(self):
+        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+
+        doc = self._doc()
+        normalize_abstract(doc, section_filter_mode="include", selected_sections=["Introduction"])
+        assert doc.abstract == []
+
+    def test_duplicate_abstract_section_dropped_when_abstract_present(self):
+        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+
+        doc = self._doc()
+        # No section filter at all: the abstract is included via doc.abstract,
+        # so an in-document Abstract section would double-emit it.
+        normalize_abstract(doc, section_filter_mode="exclude", selected_sections=[])
+        titles = [s.title for s in doc.sections]
+        assert titles == ["Introduction"], "duplicate Abstract section must not double-emit"
+
+    def test_abstract_only_section_kept_when_no_abstract_content(self):
+        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ir import SectionIR
+        from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
+        from arxiv2md_beta.ir.inlines import TextIR
+
+        doc = DocumentIR(
+            metadata=PaperMetadata(arxiv_id="x", title="T"),
+            abstract=[],
+            sections=[SectionIR(title="Abstract", level=2, blocks=[ParagraphIR(inlines=[TextIR(text="only copy")])])],
+        )
+        normalize_abstract(doc, section_filter_mode="exclude", selected_sections=["Conclusion"])
+        assert [s.title for s in doc.sections] == ["Abstract"], "section holding the only abstract must stay"
+
+    def test_heading_strip_runs(self):
+        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ir.blocks import HeadingIR
+        from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
+        from arxiv2md_beta.ir.inlines import TextIR
+
+        doc = DocumentIR(metadata=PaperMetadata(arxiv_id="x", title="T"))
+        doc.abstract = [HeadingIR(level=3, inlines=[TextIR(text="Abstract")])]
+        normalize_abstract(doc, section_filter_mode="exclude", selected_sections=[])
+        assert doc.abstract == []

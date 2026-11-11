@@ -97,13 +97,14 @@ def emit_split_markdown(
     )
     main_irs, ref_irs, app_irs = split_ir_sections(doc.sections, reference_section_titles)
 
-    # Sidecar views drop abstract + front matter; the emitter only reads
-    # those three fields, so a shallow copy per view is enough.
+    # Sidecar views drop abstract + front matter (and footnotes, audit6 B2:
+    # definitions belong once, with the main content); the emitter only reads
+    # those fields, so a shallow copy per view is enough.
     content = finalize_markdown(emitter.emit(doc.model_copy(update={"sections": main_irs})))
 
     content_references = None
     if ref_irs:
-        ref_view = doc.model_copy(update={"sections": ref_irs, "abstract": [], "front_matter": []})
+        ref_view = doc.model_copy(update={"sections": ref_irs, "abstract": [], "front_matter": [], "footnotes": []})
         ref_raw = emitter.emit(ref_view)
         if ref_raw.strip():
             ref_final = finalize_markdown(ref_raw)
@@ -111,7 +112,7 @@ def emit_split_markdown(
 
     content_appendix = None
     if app_irs:
-        app_view = doc.model_copy(update={"sections": app_irs, "abstract": [], "front_matter": []})
+        app_view = doc.model_copy(update={"sections": app_irs, "abstract": [], "front_matter": [], "footnotes": []})
         app_raw = emitter.emit(app_view)
         content_appendix = finalize_markdown(app_raw) if app_raw.strip() else None
 
@@ -286,6 +287,80 @@ class FinalizeContext:
     include_abstract_in_tree: bool | None = None
 
 
+# ── Abstract normalization (shared by all four ingestion paths) ────────
+
+
+def strip_abstract_heading(doc: DocumentIR) -> None:
+    """Remove the redundant ``Abstract`` label from ``doc.abstract``.
+
+    arXiv HTML abstracts often contain ``<h6>Abstract</h6>`` which the HTML
+    builder converts to a ``HeadingIR`` (dropped here), or bakes the word
+    into the first paragraph's text (trimmed here). The emitter already
+    renders its own ``## Abstract`` heading, so any duplicate is removed
+    in-place. Shared with every ingestion path since audit6 B8 — the three
+    local/LaTeX paths used to skip this and emit a doubled abstract heading.
+    """
+    from arxiv2md_beta.ir.blocks import HeadingIR, ParagraphIR
+    from arxiv2md_beta.ir.inlines import TextIR
+
+    if not doc.abstract:
+        return
+    keep: list = []
+    for blk in doc.abstract:
+        if isinstance(blk, HeadingIR):
+            text = " ".join(il.text for il in blk.inlines if isinstance(il, TextIR)).strip().lower()
+            if text == "abstract":
+                continue
+        keep.append(blk)
+
+    # "Abstract This paper ..." baked into the first paragraph's first text.
+    for blk in keep:
+        if not isinstance(blk, ParagraphIR) or not blk.inlines:
+            continue
+        first = blk.inlines[0]
+        if not isinstance(first, TextIR):
+            break
+        stripped = re.sub(r"^abstract\b[\s:.-]*", "", first.text, count=1, flags=re.I)
+        if stripped != first.text:
+            first.text = stripped.lstrip()
+            if not first.text:
+                blk.inlines.pop(0)
+        break
+    doc.abstract = [b for b in keep if not (isinstance(b, ParagraphIR) and not b.inlines)]
+
+
+def _abstract_included(section_filter_mode: str, selected_sections: list[str]) -> bool:
+    """Same decision ``IngestionOrchestrator._filter_sections`` makes (audit6 B8)."""
+    abstract_key = get_settings().ingestion.abstract_section_title.lower()
+    selected_lower = [s.lower() for s in selected_sections]
+    if section_filter_mode == "exclude":
+        return abstract_key not in selected_lower
+    return not selected_lower or abstract_key in selected_lower
+
+
+def normalize_abstract(doc: DocumentIR, *, section_filter_mode: str, selected_sections: list[str]) -> None:
+    """Normalize the abstract for emission — identical on all four input paths.
+
+    - strip the in-document ``Abstract`` heading (the emitter renders its own);
+    - drop ``doc.abstract`` entirely when the user's section filter excludes
+      the abstract;
+    - drop a duplicate ``Abstract`` section from ``doc.sections`` when its
+      content already lives in ``doc.abstract`` (otherwise local HTML with an
+      arXiv-style abstract emitted it twice). Never drops content: a section
+      carrying the only abstract copy stays.
+
+    audit6 B8: this used to be private to the remote-HTML orchestrator, so
+    ``--sections Introduction --section-filter-mode include`` still emitted
+    the full abstract on the other three paths.
+    """
+    strip_abstract_heading(doc)
+    if not _abstract_included(section_filter_mode, selected_sections):
+        doc.abstract = []
+    if doc.abstract:
+        abstract_title = get_settings().ingestion.abstract_section_title.strip().lower()
+        doc.sections = [s for s in doc.sections if s.title.strip().lower() != abstract_title]
+
+
 def finalize_ingestion_output(
     doc: DocumentIR,
     ctx: FinalizeContext,
@@ -319,6 +394,7 @@ def finalize_ingestion_output(
         create_sections_tree,
         format_token_count,
     )
+    from arxiv2md_beta.query.sections import collect_sections
     from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
     from arxiv2md_beta.settings import get_settings
 
@@ -327,6 +403,16 @@ def finalize_ingestion_output(
     p = ctx.params
 
     reference_section_titles = get_settings().ingestion.reference_section_titles
+    # audit6 B8: abstract normalization is shared, so the local-archive /
+    # local-HTML / LaTeX paths behave exactly like the remote-HTML
+    # orchestrator (heading strip + section-filter drop + duplicate-section
+    # drop). Runs before emission and the structured export so every output
+    # sees the same document.
+    normalize_abstract(
+        doc,
+        section_filter_mode=p.section_filter_mode,
+        selected_sections=collect_sections(p.sections, p.section),
+    )
     content, content_references, content_appendix = emit_split_markdown(
         doc,
         reference_section_titles=reference_section_titles,

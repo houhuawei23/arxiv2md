@@ -34,6 +34,34 @@ def _default_pipeline(
     )
 
 
+def populate_assets(doc: DocumentIR, image_resolver: ImageResolver, paper_output_dir: Path) -> None:
+    """Record every resolved image on ``doc.assets`` for ``paper.assets.json``.
+
+    audit6 B4: this used to run only on the remote-HTML path, so the local
+    archive / local HTML / LaTeX paths listed only the builder's inline SVGs
+    in ``paper.assets.json`` while every raster image went missing. Must run
+    before the transform pipeline / emitters (the ordering the remote-HTML
+    path always used).
+    """
+    from arxiv2md_beta.ir.assets import ImageAsset, SvgAsset
+
+    seen_paths: set[str] = set()
+    for key, path in image_resolver.iter_assets():
+        try:
+            rel = str(path.relative_to(paper_output_dir))
+        except ValueError:
+            rel = path.as_posix()
+        if rel in seen_paths:
+            continue
+        seen_paths.add(rel)
+        ext = path.suffix.lower()
+        asset_cls = SvgAsset if ext == ".svg" else ImageAsset
+        if isinstance(key, int):
+            doc.assets.append(asset_cls(path=rel, figure_index=key))
+        else:
+            doc.assets.append(asset_cls(path=rel, tex_stem=key))
+
+
 def build_html_document(
     parsed: object,
     *,
@@ -46,10 +74,12 @@ def build_html_document(
     paper_output_dir: Path,
 ) -> DocumentIR:
     """Parse already-extracted arXiv HTML into a transformed ``DocumentIR``."""
+    image_resolver = ImageResolver(stem_map=image_stem_map)
     doc = HTMLBuilder(
-        image_resolver=ImageResolver(stem_map=image_stem_map),
+        image_resolver=image_resolver,
         images_subdir=images_subdir,
     ).build(parsed, arxiv_id=arxiv_id)
+    populate_assets(doc, image_resolver, paper_output_dir)
     _default_pipeline("html", section_filter_mode, sections or [], remove_refs).run(doc)
     persist_inline_svgs(doc, paper_output_dir)
     return doc
@@ -68,9 +98,11 @@ def build_latex_document(
     section_filter_mode: str,
     sections: list[str] | None,
     remove_refs: bool,
+    paper_output_dir: Path,
 ) -> DocumentIR:
     """Parse resolved LaTeX source into a transformed ``DocumentIR``."""
-    doc = LaTeXBuilder(image_resolver=ImageResolver(path_map=image_path_map)).build(
+    image_resolver = ImageResolver(path_map=image_path_map)
+    doc = LaTeXBuilder(image_resolver=image_resolver).build(
         tex_content,
         arxiv_id=arxiv_id,
         title=title,
@@ -79,5 +111,6 @@ def build_latex_document(
         base_dir=base_dir,
         images_subdir=images_subdir,
     )
+    populate_assets(doc, image_resolver, paper_output_dir)
     _default_pipeline("latex", section_filter_mode, sections or [], remove_refs).run(doc)
     return doc

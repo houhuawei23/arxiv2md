@@ -480,13 +480,44 @@ def test_ingest_wechat_article_end_to_end(tmp_path: Path, monkeypatch: pytest.Mo
 
     index = (article_dir / "index.md").read_text(encoding="utf-8")
     assert index.startswith("---\n")
-    assert 'title: "Jeff Dean李飞飞对谈：RSI"' in index
-    assert 'account: "量子位"' in index
-    assert "date: 2026-" in index  # create_time parsed → date line
+    # audit6 B7: front matter is now pyyaml-dumped — plain/quoted scalars are
+    # the dumper's decision, not hand-rolled quotes.
+    assert "title: Jeff Dean李飞飞对谈：RSI" in index
+    assert "account: 量子位" in index
+    assert "date: '2026-" in index  # create_time parsed → date line
     assert "source: https://mp.weixin.qq.com/s/abc" in index
     assert "](images/img_" in index
     assert list((article_dir / "images").iterdir())  # image landed
     assert find_completed_output_dir(tmp_path, "https://mp.weixin.qq.com/s/abc") == article_dir
+
+
+def test_write_output_front_matter_yaml_safety(tmp_path: Path) -> None:
+    """audit6 B7: fragment URLs, backslashes and quotes must round-trip.
+
+    The old hand-rolled YAML turned ``url#fragment`` into a comment and left
+    backslashes inside double-quoted scalars invalid.
+    """
+    import yaml as _yaml
+
+    from arxiv2md_beta.ingestion.web import WebArticle, _write_output
+
+    article = WebArticle(
+        title=r'Title with \ backslash and "quotes"',
+        account="账号",
+        author="作者",
+        date="2026-01-02",
+        source_url="https://example.com/post.html#section-2",
+        markdown="Body text.\n",
+    )
+    _write_output(tmp_path, article)
+    raw = (tmp_path / "index.md").read_text(encoding="utf-8")
+    assert raw.split("---\n")[1]  # front matter block exists
+    fm_text = raw.split("---\n", 2)[1]
+    meta = _yaml.safe_load(fm_text)
+    assert meta["title"] == r'Title with \ backslash and "quotes"'
+    assert meta["source"] == "https://example.com/post.html#section-2"
+    assert meta["date"] == "2026-01-02"
+    assert raw.split("---\n", 2)[2] == "Body text.\n"
 
 
 def test_convert_flow_dry_run_reports_web_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

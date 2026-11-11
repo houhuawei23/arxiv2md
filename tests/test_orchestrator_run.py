@@ -3,7 +3,8 @@
 The orchestrator is the heart of the HTML pipeline but historically only had
 two lifecycle tests; these cover the main success path, the PDF-only
 fallback, metadata degradation, save/structured-export failure propagation,
-and the pure helpers (_merge_affiliations, _strip_abstract_heading).
+and the pure helpers (_merge_affiliations; the abstract heading strip moved to
+ir_finalize.strip_abstract_heading, audit6 B8).
 Network boundaries are monkeypatched at the orchestrator module level.
 """
 
@@ -13,7 +14,8 @@ import pytest
 
 import arxiv2md_beta.ingestion.orchestrator as orch_module
 from arxiv2md_beta.exceptions import NetworkError
-from arxiv2md_beta.ingestion.orchestrator import IngestionOrchestrator, _strip_abstract_heading
+from arxiv2md_beta.ingestion.ir_finalize import strip_abstract_heading
+from arxiv2md_beta.ingestion.orchestrator import IngestionOrchestrator
 from arxiv2md_beta.ir.blocks import HeadingIR, ParagraphIR
 from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR
 from arxiv2md_beta.ir.inlines import TextIR
@@ -195,7 +197,7 @@ def test_strip_abstract_heading_removes_heading_block() -> None:
         HeadingIR(level=3, inlines=[TextIR(text="Abstract")]),
         ParagraphIR(inlines=[TextIR(text="Real content.")]),
     ]
-    _strip_abstract_heading(doc)
+    strip_abstract_heading(doc)
     assert len(doc.abstract) == 1
     assert isinstance(doc.abstract[0], ParagraphIR)
     assert doc.abstract[0].inlines[0].text == "Real content."
@@ -205,7 +207,7 @@ def test_strip_abstract_heading_strips_baked_in_prefix() -> None:
     doc = DocumentIR(metadata=PaperMetadata(arxiv_id="x", title="T"))
     para = ParagraphIR(inlines=[TextIR(text="Abstract. This paper studies things.")])
     doc.abstract = [para]
-    _strip_abstract_heading(doc)
+    strip_abstract_heading(doc)
     assert para.inlines[0].text == "This paper studies things."
     assert len(doc.abstract) == 1
 
@@ -214,7 +216,7 @@ def test_strip_abstract_heading_keeps_unrelated_heading() -> None:
     doc = DocumentIR(metadata=PaperMetadata(arxiv_id="x", title="T"))
     heading = HeadingIR(level=3, inlines=[TextIR(text="Highlights")])
     doc.abstract = [heading]
-    _strip_abstract_heading(doc)
+    strip_abstract_heading(doc)
     assert doc.abstract == [heading]
 
 

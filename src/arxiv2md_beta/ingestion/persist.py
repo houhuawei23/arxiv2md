@@ -201,9 +201,18 @@ async def pdf_fallback_output(
         identity=query.arxiv_id,
     )
     pdf_path = paper_output_dir / f"{paper_output_dir.name}.pdf"
-    await fetch_arxiv_pdf(
-        query.arxiv_id, pdf_path, query.version, use_cache=not params.no_cache, disable_tqdm=params.no_progress
-    )
+    # Best-effort, same contract as _download_pdf_to: the TeX conversion
+    # already failed, so this path must uphold the exit-7 partial-success
+    # deal — a failed PDF download must not surface as a raw NetworkError
+    # (exit 3) from a function whose caller expects the directory anyway
+    # (audit6 B9).
+    try:
+        await fetch_arxiv_pdf(
+            query.arxiv_id, pdf_path, query.version, use_cache=not params.no_cache, disable_tqdm=params.no_progress
+        )
+        logger.info(f"PDF downloaded to: {pdf_path}")
+    except (httpx.RequestError, httpx.HTTPStatusError, OSError, NetworkError) as e:
+        logger.warning(f"PDF fallback download failed: {e}")
 
     manifest = build_paper_manifest(
         arxiv_id=query.arxiv_id,

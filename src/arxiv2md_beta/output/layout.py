@@ -139,7 +139,11 @@ def build_output_basename(
 
     basename = _compose_basename(scheme, date_str, safe_source, safe_short, safe_title)
 
-    if len(basename) > max_basename_length:
+    # audit6 B6: compare in UTF-8 **bytes**, matching _sanitize_for_filesystem's
+    # byte-based truncation and the filesystem's 255-byte limit. The old
+    # character-count check let a CJK title (3 bytes/char) pass while the
+    # composed name exceeded the byte budget → mkdir ENAMETOOLONG.
+    if len(basename.encode("utf-8")) > max_basename_length:
         # Fixed (non-title) prefix; shrink the title to fit max_basename_length.
         if safe_short:
             fixed_part = (
@@ -149,8 +153,8 @@ def build_output_basename(
             )
         else:
             fixed_part = f"{safe_source}-{date_str}-" if scheme == "paper-pipeline" else f"{date_str}-{safe_source}-"
-        max_title_in_basename = max_basename_length - len(fixed_part)
-        if len(safe_title) > max_title_in_basename:
+        max_title_in_basename = max(1, max_basename_length - len(fixed_part.encode("utf-8")))
+        if len(safe_title.encode("utf-8")) > max_title_in_basename:
             safe_title = sanitize_title_for_filesystem(
                 title or on.default_unknown_title,
                 max_length=max_title_in_basename,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from arxiv2md_beta.ir.document import DocumentIR, SectionIR
+from arxiv2md_beta.ir.inlines import RawInlineIR
 from arxiv2md_beta.ir.transforms._anchors import slugify, unique_slug
 from arxiv2md_beta.ir.transforms.base import IRPass
 from arxiv2md_beta.ir.visitor import child_block_lists, iter_block_descendants, iter_inline_lists
@@ -15,6 +16,11 @@ from arxiv2md_beta.ir.visitor import child_block_lists, iter_block_descendants, 
 # target_ids because real section anchors are title slugs that only exist
 # after this pass.
 _SECTION_FRAGMENT_RE = re.compile(r"^[SA]\d+(?:\.S{2,}\d+)*$")
+
+# audit6 B17: raw span anchors the builders emit as ``<a id="…">`` inline
+# fragments. Registering them at prescan time keeps unique_slug() from minting
+# a colliding section/block anchor.
+_RAW_ANCHOR_ID_RE = re.compile(r'<a id="([^"]*)"')
 
 
 class SectionNumberingPass(IRPass):
@@ -185,10 +191,27 @@ class NumberingPass(IRPass):
         anchor = getattr(block, "anchor", None)
         if anchor:
             self._used_anchors.add(anchor)
+        self._scan_inline_anchor_ids(block)
         for descendant in iter_block_descendants(block):
             anchor = getattr(descendant, "anchor", None)
             if anchor:
                 self._used_anchors.add(anchor)
+            self._scan_inline_anchor_ids(descendant)
+
+    def _scan_inline_anchor_ids(self, block) -> None:
+        """Register raw ``<a id="…">`` span anchors (audit6 B17).
+
+        The builders emit span anchors as RawInlineIR fragments, not as
+        ``block.anchor`` values; without this scan, NumberingPass could mint a
+        section/figure slug identical to an already-emitted span id, producing
+        a duplicate ``id`` in the output HTML anchors.
+        """
+        for inline_list in iter_inline_lists(block):
+            for il in inline_list:
+                if isinstance(il, RawInlineIR) and il.format == "html":
+                    for m in _RAW_ANCHOR_ID_RE.finditer(il.content):
+                        if m.group(1):
+                            self._used_anchors.add(m.group(1))
 
     def _scan_section_anchors(self, section: SectionIR) -> None:
         if section.anchor:

@@ -89,12 +89,14 @@ async def test_doi_prefix_variants_share_one_entry(requests: list[str]) -> None:
     assert len(requests) == 1
 
 
-async def test_negative_result_is_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_confirmed_404_is_negatively_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """audit6 B5: a definitive Crossref HTTP 404 is a confirmed absence — cache it."""
     calls: list[str] = []
 
-    async def _dead(url: str, **kwargs: object) -> None:
+    async def _dead(url: str, **kwargs: object) -> object:
         calls.append(url)
-        return None
+        assert kwargs.get("not_found") is not None, "fetch must pass the 404 sentinel"
+        return kwargs["not_found"]
 
     monkeypatch.setattr(crossref_api, "request_with_retries", _dead)
     assert await fetch_crossref_metadata("10.1000/dead") is None
@@ -102,6 +104,27 @@ async def test_negative_result_is_cached(tmp_path: Path, monkeypatch: pytest.Mon
     assert len(calls) == 1, "negative cache: a dead DOI must not re-fetch within the TTL"
     payload = json.loads(next((tmp_path / "cache" / "crossref").glob("*.json")).read_text(encoding="utf-8"))
     assert payload["found"] is False
+
+
+async def test_retry_exhaustion_is_not_cached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """audit6 B5: None from exhausted retries is transient — never negative-cache it.
+
+    Caching it used to freeze the DOI for a full TTL after a network outage
+    or 429 storm.
+    """
+    calls: list[str] = []
+
+    async def _flaky(url: str, **kwargs: object) -> None:
+        calls.append(url)
+        return None
+
+    monkeypatch.setattr(crossref_api, "request_with_retries", _flaky)
+    assert await fetch_crossref_metadata("10.1000/flaky") is None
+    cache_files = list((tmp_path / "cache" / "crossref").glob("*.json"))
+    assert cache_files == [], "transient failure must not be written to the negative cache"
+    # The next run retries the network instead of trusting a frozen miss.
+    assert await fetch_crossref_metadata("10.1000/flaky") is None
+    assert len(calls) == 2
 
 
 async def test_expired_entry_is_refetched(tmp_path: Path, requests: list[str]) -> None:

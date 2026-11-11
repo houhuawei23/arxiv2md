@@ -84,6 +84,9 @@ images:
   global_pdf_concurrency: 4
   # PDF→PNG process-pool workers, shared across a batch (0 = auto: min(4, cpus/2)).
   pdf_workers: 0
+  # Max TikZ snippets compiled to PNG per paper (serial pdflatex, ~75s worst case
+  # each; 0 = unlimited).
+  tikz_snippet_cap: 50
 
 logging:
   console_format: "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>"

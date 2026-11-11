@@ -17,6 +17,13 @@ from arxiv2md_beta.network.retry import request_with_retries
 from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.atomic_io import atomic_write_text_sync
 
+# Sentinel returned by ``request_with_retries(not_found=...)`` when Crossref
+# answered a definitive HTTP 404. Distinct from ``None`` (retry exhaustion /
+# transient failure): only a confirmed absence may enter the negative cache,
+# otherwise a 429 storm or network outage would freeze every DOI lookup for a
+# full TTL (audit6 B5).
+_NOT_FOUND_404 = object()
+
 
 def is_arxiv_doi(doi: str) -> bool:
     """Check if DOI is an arXiv DOI (e.g., 10.48550/arXiv.XXXX).
@@ -43,10 +50,11 @@ async def fetch_crossref_metadata(doi: str, *, use_cache: bool = True) -> dict |
 
     Results are cached on disk under ``cache.dir/crossref/`` (audit5 S8 F5)
     with the ``cache.ttl_seconds`` TTL, so consecutive runs — a batch of
-    papers citing the same references — fetch each DOI once. Misses are
-    cached too (negative cache, audit5 R-12): a dead DOI re-fetches only
-    after the TTL expires. ``cache.ttl_seconds <= 0`` disables the disk
-    cache.
+    papers citing the same references — fetch each DOI once. Confirmed
+    misses (Crossref HTTP 404) are cached too (negative cache, audit5 R-12):
+    a dead DOI re-fetches only after the TTL expires. Transient failures
+    (retry exhaustion, network down) are NOT cached (audit6 B5).
+    ``cache.ttl_seconds <= 0`` disables the disk cache.
 
     Parameters
     ----------
@@ -87,14 +95,19 @@ async def fetch_crossref_metadata(doi: str, *, use_cache: bool = True) -> dict |
         api_url,
         headers={"User-Agent": h.user_agent},
         label=f"Crossref {doi_clean}",
+        not_found=_NOT_FOUND_404,
     )
     metadata: dict | None = None
-    if r is not None:
+    definitive_404 = r is _NOT_FOUND_404
+    if not definitive_404 and r is not None:
         try:
             metadata = _parse_crossref_response(r.json())
         except ValueError:
             logger.debug(f"Crossref {doi_clean} returned invalid JSON")
-    if use_cache:
+    # audit6 B5: cache a hit, or a *confirmed* 404 (negative cache). A None
+    # from retry exhaustion is transient — leaving it uncached lets the next
+    # run retry instead of freezing the DOI for cache.ttl_seconds.
+    if use_cache and (metadata is not None or definitive_404):
         await asyncio.to_thread(_write_disk_cache, doi_clean, metadata)
     return metadata
 

@@ -295,3 +295,50 @@ async def test_pdf_only_records_no_pdf_path_when_download_fails(tmp_path: Path) 
     assert manifest is not None
     assert manifest["status"] == "pdf_only"
     assert manifest["pdf_path"] is None
+
+
+async def test_pdf_fallback_output_swallows_failed_pdf_download(tmp_path: Path) -> None:
+    """audit6 B9 regression: a failed PDF download must not raise.
+
+    The TeX-failure fallback must not surface a raw NetworkError (exit 3) —
+    the partial-success contract (PdfFallbackCompleted, exit 7) belongs to the
+    caller, and the manifest + directory are still written.
+    """
+    from arxiv2md_beta.exceptions import NetworkError
+    from arxiv2md_beta.ingestion.persist import pdf_fallback_output
+    from arxiv2md_beta.output.manifest import read_paper_manifest
+    from arxiv2md_beta.params import ConvertParams
+    from arxiv2md_beta.schemas.query import ArxivQuery
+    from arxiv2md_beta.settings import reset_settings_cache
+
+    reset_settings_cache()
+    query = ArxivQuery(
+        input_text="2311.15127",
+        arxiv_id="2311.15127",
+        html_url="https://arxiv.org/abs/2311.15127",
+        ar5iv_url="https://ar5iv.labs.arxiv.org/html/2311.15127",
+    )
+    params = ConvertParams(
+        input_text="2311.15127",
+        parser="latex",
+        output=str(tmp_path),
+        source="Arxiv",
+        short=None,
+        no_images=True,
+        remove_refs=False,
+        remove_inline_citations=False,
+        section_filter_mode="exclude",
+        sections=None,
+        section=None,
+        include_tree=False,
+    )
+    with patch(
+        "arxiv2md_beta.ingestion.persist.fetch_arxiv_pdf",
+        new=AsyncMock(side_effect=NetworkError("network down", status_code=503)),
+    ):
+        paper_output_dir = await pdf_fallback_output(query=query, params=params)
+    assert paper_output_dir.is_dir()
+    assert not list(paper_output_dir.glob("*.pdf"))
+    manifest = read_paper_manifest(paper_output_dir)
+    assert manifest is not None
+    assert manifest["status"] == "pdf_fallback"

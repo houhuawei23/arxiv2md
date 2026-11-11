@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import httpx
 from loguru import logger
@@ -35,14 +35,17 @@ async def request_with_retries(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | float | None = None,
     label: str = "",
-) -> httpx.Response | None:
+    not_found: Any = None,
+) -> httpx.Response | Any | None:
     """GET *url* with exponential backoff on retryable statuses / transport errors.
 
     Best-effort semantics shared by the metadata fetchers (Crossref, OpenAlex,
     abs-page enrichment):
 
     - 2xx → the response is returned (caller parses it);
-    - 404 → ``None`` (record not found is an expected outcome);
+    - 404 → *not_found* (default ``None``) — record not found is an expected
+      outcome; passing a unique sentinel lets callers distinguish a confirmed
+      absence from the failure modes below (audit6 B5);
     - retryable status (429/5xx per settings) → backoff and retry;
     - other non-2xx or exhausted retries → ``None``.
 
@@ -63,7 +66,7 @@ async def request_with_retries(
             async with http_request_slot():
                 r = await client.get(url, headers=headers, timeout=timeout)
             if r.status_code == 404:
-                return None
+                return not_found
             if r.status_code in retry_status:
                 last_err = f"HTTP {r.status_code}"
             elif r.is_success:

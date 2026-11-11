@@ -161,7 +161,23 @@ class MarkdownEmitter(IREmitter):
                 parts.append("")
             parts.append(self._emit_section(section))
 
+        # Footnote definitions (audit6 B2): the LaTeX builder's ``[^N]``
+        # reference markers used to dangle — nothing ever emitted the
+        # ``[^N]:`` definitions. Definitions collected by the builder render
+        # here, at document end, in standard Markdown footnote form.
+        if doc.footnotes:
+            parts.append("")
+            parts.append("\n\n".join(self._emit_footnote_def(fn) for fn in doc.footnotes))
+
         return _post_process("\n".join(parts))
+
+    def _emit_footnote_def(self, fn) -> str:
+        """``[^N]: content`` with continuation lines indented into the def."""
+        body = self._emit_blocks(fn.blocks) if fn.blocks else ""
+        lines = body.split("\n") if body else [""]
+        out = [f"[^{fn.number}]: {lines[0]}".rstrip()]
+        out.extend(f"    {line}" if line.strip() else "" for line in lines[1:])
+        return "\n".join(out)
 
     # ── Section ────────────────────────────────────────────────────────
 
@@ -641,10 +657,12 @@ class MarkdownEmitter(IREmitter):
                 lines.append(f"{continuation_indent}{seg}" if seg else "")
             return
         first_line = f"{marker}{text}" if text else marker
-        if "$" in text:
+        if "$" in text or "](" in text:
             # _wrap_line hard-breaks tokens wider than the line budget at the
             # character level — splitting an unspaced LaTeX formula mid-macro
-            # corrupts it. Emit math-bearing items as one long line instead.
+            # corrupts it, and a break landing inside ``(url)`` tears a
+            # Markdown link apart (audit6 B12). Emit math- or link-bearing
+            # items as one long line instead.
             lines.append(first_line)
             return
         # Wrap long lines so continuation lines stay aligned with the item text.

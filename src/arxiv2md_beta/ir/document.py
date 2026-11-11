@@ -61,6 +61,24 @@ class PaperMetadata(IRNode):
         return [a.name for a in self.authors]
 
 
+class FootnoteIR(IRNode):
+    """A footnote definition: 1-based marker number + its content blocks.
+
+    audit6 B2: footnote content used to be flushed into the block stream right
+    after the reference marker, so every Markdown ``[^N]`` reference dangled
+    (no ``[^N]:`` definition anywhere) and the content blended into body text.
+    Definitions now ride on the document; the MarkdownEmitter renders them as
+    standard ``[^N]:`` lines at document end. The marker/definition shape is
+    Markdown-footnote vocabulary (pandoc/GFM), which nearly every renderer
+    supports — a dedicated node beats baking rendered ``[^N]:`` strings into
+    RawBlockIR or losing the semantics entirely.
+    """
+
+    type: Literal["footnote"] = "footnote"
+    number: int = Field(ge=1)
+    blocks: list[BlockUnion] = Field(default_factory=list)
+
+
 class DocumentIR(IRNode):
     """Complete intermediate representation of an academic paper.
 
@@ -74,3 +92,4 @@ class DocumentIR(IRNode):
     front_matter: list[BlockUnion] = Field(default_factory=list)
     sections: list[SectionIR] = Field(default_factory=list)
     assets: list[AssetUnion] = Field(default_factory=list)
+    footnotes: list[FootnoteIR] = Field(default_factory=list)

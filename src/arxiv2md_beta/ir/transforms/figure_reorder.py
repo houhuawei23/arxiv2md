@@ -117,11 +117,17 @@ class FigureReorderPass(IRPass):
 
 
 def _link_target_ids(inlines: list) -> list[str]:
-    """Collect internal-link target_ids recursively from *inlines*."""
+    """Collect internal-link target_ids recursively from *inlines*.
+
+    Only ``kind == "internal"`` links count (audit6 B18): external URLs and
+    citation/footnote markers carry their own target_id vocabulary
+    (``ref-N``, ``fn-N``, raw URLs) that must never match a figure anchor —
+    same filter the numbering pass applies to its link rewriting.
+    """
     out: list[str] = []
     for il in inlines:
         if isinstance(il, LinkIR):
-            if il.target_id:
+            if il.kind == "internal" and il.target_id:
                 out.append(il.target_id)
             out.extend(_link_target_ids(il.inlines))
         elif isinstance(il, EmphasisIR | SuperscriptIR | SubscriptIR):

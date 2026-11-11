@@ -169,8 +169,9 @@ class IngestionOrchestrator:
         logger.info(f"[{self._query.arxiv_id}] Running transform passes...")
         with self._performance.stage("transform_ir"):
             await asyncio.to_thread(self._run_transforms)
-        with self._performance.stage("normalize_abstract"):
-            await asyncio.to_thread(self._normalize_abstract)
+        # Abstract normalization (heading strip + filter + duplicate drop)
+        # moved into the shared finalize tail (audit6 B8) so all four input
+        # paths behave identically.
 
         # ── Stage 3: finalize (shared emission tail) ──────────────────────
         logger.info(f"[{self._query.arxiv_id}] Emitting markdown and writing outputs...")
@@ -602,37 +603,17 @@ class IngestionOrchestrator:
         )
         # 直接复用 parse_arxiv_html 的解析结果，避免 builder 再次解析完整 HTML
         self._doc = builder.build(self._parsed, arxiv_id=self._query.arxiv_id)
-        self._populate_assets()
+        if self._image_resolver is not None:
+            # Shared with the local / LaTeX paths (audit6 B4) — same step,
+            # same ordering (before transforms / emitters) as before.
+            from arxiv2md_beta.ingestion._builders import populate_assets
+
+            populate_assets(self._doc, self._image_resolver, self._paper_output_dir)
         # Inline <svg> figures collected by the builder are persisted here
         # (the builder itself performs no file I/O).
         from arxiv2md_beta.ingestion.ir_finalize import persist_inline_svgs
 
         persist_inline_svgs(self._doc, self._paper_output_dir)
-
-    # ── Step 7a: Populate assets ───────────────────────────────────────
-
-    def _populate_assets(self) -> None:
-        if self._image_resolver is None:
-            return
-        assert self._doc is not None
-        assert self._paper_output_dir is not None
-        from arxiv2md_beta.ir.assets import ImageAsset, SvgAsset
-
-        seen_paths: set[str] = set()
-        for key, path in self._image_resolver.iter_assets():
-            try:
-                rel = str(path.relative_to(self._paper_output_dir))
-            except ValueError:
-                rel = path.as_posix()
-            if rel in seen_paths:
-                continue
-            seen_paths.add(rel)
-            ext = path.suffix.lower()
-            asset_cls = SvgAsset if ext == ".svg" else ImageAsset
-            if isinstance(key, int):
-                self._doc.assets.append(asset_cls(path=rel, figure_index=key))
-            else:
-                self._doc.assets.append(asset_cls(path=rel, tex_stem=key))
 
     # ── Step 8: Enrich metadata ────────────────────────────────────────
 
@@ -702,14 +683,6 @@ class IngestionOrchestrator:
         )
         self._doc = pipeline.run(self._doc)
 
-    # ── Step 10: Normalize abstract ────────────────────────────────────
-
-    def _normalize_abstract(self) -> None:
-        assert self._doc is not None
-        _strip_abstract_heading(self._doc)
-        if not self._include_abstract:
-            self._doc.abstract = []
-
     # ── Step 11: Emit markdown ─────────────────────────────────────────
 
     # ── Step 12: paper.yml payload ─────────────────────────────────────
@@ -769,41 +742,3 @@ class IngestionOrchestrator:
 
 
 # ── Helper functions (moved from convert.py) ─────────────────────────
-
-
-def _strip_abstract_heading(doc: DocumentIR) -> None:
-    """Remove the redundant ``Abstract`` label from ``doc.abstract``.
-
-    arXiv HTML abstracts often contain ``<h6>Abstract</h6>`` which the HTML
-    builder converts to a ``HeadingIR`` (dropped here), or bakes the word
-    into the first paragraph's text (trimmed here). The emitter already
-    renders its own ``## Abstract`` heading, so any duplicate is removed
-    in-place.
-    """
-    from arxiv2md_beta.ir.blocks import HeadingIR, ParagraphIR
-    from arxiv2md_beta.ir.inlines import TextIR
-
-    if not doc.abstract:
-        return
-    keep: list = []
-    for blk in doc.abstract:
-        if isinstance(blk, HeadingIR):
-            text = " ".join(il.text for il in blk.inlines if isinstance(il, TextIR)).strip().lower()
-            if text == "abstract":
-                continue
-        keep.append(blk)
-
-    # "Abstract This paper ..." baked into the first paragraph's first text.
-    for blk in keep:
-        if not isinstance(blk, ParagraphIR) or not blk.inlines:
-            continue
-        first = blk.inlines[0]
-        if not isinstance(first, TextIR):
-            break
-        stripped = re.sub(r"^abstract\b[\s:.-]*", "", first.text, count=1, flags=re.I)
-        if stripped != first.text:
-            first.text = stripped.lstrip()
-            if not first.text:
-                blk.inlines.pop(0)
-        break
-    doc.abstract = [b for b in keep if not (isinstance(b, ParagraphIR) and not b.inlines)]

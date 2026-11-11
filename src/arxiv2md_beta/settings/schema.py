@@ -178,6 +178,13 @@ class ImagesSection(BaseModel):
         description="Process-pool workers for PDF→PNG conversion, shared across a batch. "
         "0 = auto (min(4, max(1, cpu_count // 2))).",
     )
+    tikz_snippet_cap: int = Field(
+        default=50,
+        ge=0,
+        description="Maximum TikZ/PGFPlots snippets compiled to PNG per paper (audit6 B14: "
+        "serial pdflatex costs up to ~75s per snippet; an unbounded archive could "
+        "stall a conversion for hours). 0 = unlimited.",
+    )
 
 
 class LoggingSection(BaseModel):

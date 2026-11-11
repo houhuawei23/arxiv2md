@@ -78,3 +78,52 @@ def test_local_extract_failure_cleans_only_staging(tmp_path: Path, monkeypatch) 
     # The pre-existing shared extract survives; only staging debris is gone.
     assert sentinel.exists()
     assert not any(".tmp-" in p.name for p in extracted_dir.parent.iterdir())
+
+
+async def test_fresh_extract_reverifies_after_swap(tmp_path, monkeypatch) -> None:
+    """audit6 B10 regression: the fresh path re-verifies info paths after the swap.
+
+    Mirrors the cache-hit path's ``_info_paths_intact`` guard. A concurrent conversion can rmtree the
+    shared extract dir in the window between our rename and the caller's first read; without the
+    re-check the
+    caller keeps dangling paths that fail with ENOENT. The fix re-extracts
+    once when the rebase lands on a vanished tree.
+    """
+    import io
+    import shutil
+    import tarfile
+
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(tex_source, "cache_dir_for", lambda arxiv_id, version: cache_dir)
+    tex_source_path = cache_dir / "tex_source.tar.gz"
+
+    def make_tarball() -> None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        data = b"\\documentclass{article}\\begin{document}hi\\end{document}"
+        with tarfile.open(tex_source_path, "w:gz") as tf:
+            ti = tarfile.TarInfo("main.tex")
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+
+    async def fake_mirror_fallback(url, **kwargs) -> None:
+        make_tarball()
+
+    monkeypatch.setattr(tex_source, "with_mirror_fallback", fake_mirror_fallback)
+
+    rebase_calls = {"n": 0}
+    real_rebase = tex_source._rebase_tex_info
+
+    def flaky_rebase(info, old_root, new_root):
+        rebased = real_rebase(info, old_root, new_root)
+        rebase_calls["n"] += 1
+        if rebase_calls["n"] == 1:
+            # Simulate the concurrent rmtree landing just after our swap.
+            shutil.rmtree(new_root)
+        return rebased
+
+    monkeypatch.setattr(tex_source, "_rebase_tex_info", flaky_rebase)
+
+    info = await tex_source.fetch_and_extract_tex_source("2311.15127", use_cache=False)
+    assert rebase_calls["n"] == 2, "first swap raced a concurrent rmtree; must re-extract once"
+    assert info.main_tex_file is not None and info.main_tex_file.exists()
+    assert info.extracted_dir == cache_dir / "tex_extracted"

@@ -177,30 +177,49 @@ async def fetch_and_extract_tex_source(
     # Last-writer-wins on the shared cache is safe: both tasks extracted the
     # same tarball.
     logger.info(f"Extracting TeX source to {extracted_dir}")
-    staging_dir = extracted_dir.with_name(f"{extracted_dir.name}.tmp-{uuid.uuid4().hex}")
-    try:
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(_extract_archive, tex_source_path, staging_dir)
-        staging_info = await asyncio.to_thread(_extract_info_from_dir, staging_dir)
+    fresh_info: TexSourceInfo | None = None
+    # audit6 B10: the swap itself can race a concurrent conversion's rmtree —
+    # the winner's rmtree+rename window can leave the rebased info paths
+    # dangling (every later caller hits ENOENT). Re-verify integrity right
+    # after the swap (same check the cache-hit path uses) and re-extract once
+    # on failure; a second failure aborts with the typed extraction error.
+    for attempt in range(2):
+        staging_dir = extracted_dir.with_name(f"{extracted_dir.name}.tmp-{uuid.uuid4().hex}")
+        try:
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(_extract_archive, tex_source_path, staging_dir)
+            staging_info = await asyncio.to_thread(_extract_info_from_dir, staging_dir)
 
-        def _swap_into_place() -> None:
-            # rmtree of the previous extract plus the rename: directory-wide
-            # sync IO, off the event loop like the extraction itself (audit5 X8).
-            if extracted_dir.exists():
-                shutil.rmtree(extracted_dir, ignore_errors=True)
-            staging_dir.replace(extracted_dir)
+            def _swap_into_place(staging_dir: Path = staging_dir) -> None:
+                # rmtree of the previous extract plus the rename: directory-wide
+                # sync IO, off the event loop like the extraction itself (audit5 X8).
+                # staging_dir is bound at def-time so the per-iteration value
+                # is captured, not the loop variable.
+                if extracted_dir.exists():
+                    shutil.rmtree(extracted_dir, ignore_errors=True)
+                staging_dir.replace(extracted_dir)
 
-        await asyncio.to_thread(_swap_into_place)
-        # staging_dir no longer exists (renamed); re-root the staging-tree
-        # info onto the canonical cache path — no second rglob pass needed.
-        info = _rebase_tex_info(staging_info, staging_dir, extracted_dir)
-    except Exception as e:
-        # Remove only our own partial extract — never a shared directory.
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        raise ImageExtractionError(f"Failed to extract TeX source: {e}") from e
+            await asyncio.to_thread(_swap_into_place)
+            # staging_dir no longer exists (renamed); re-root the staging-tree
+            # info onto the canonical cache path — no second rglob pass needed.
+            fresh_info = _rebase_tex_info(staging_info, staging_dir, extracted_dir)
+        except Exception as e:
+            # Remove only our own partial extract — never a shared directory.
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            raise ImageExtractionError(f"Failed to extract TeX source: {e}") from e
+        assert fresh_info is not None  # set on every non-raising path above
+        if _info_paths_intact(fresh_info):
+            break
+        logger.warning(
+            f"Fresh TeX extract for {arxiv_id} vanished right after the swap "
+            f"(concurrent conversion); re-extracting (attempt {attempt + 1}/2)"
+        )
+        fresh_info = None
+    if fresh_info is None:
+        raise ImageExtractionError(f"TeX extract for {arxiv_id} lost its files to concurrent swaps twice; giving up")
 
-    _log_tex_source_paths(arxiv_id, cache_dir, extracted_dir, tex_source_path, info)
-    return info
+    _log_tex_source_paths(arxiv_id, cache_dir, extracted_dir, tex_source_path, fresh_info)
+    return fresh_info
 
 
 def _log_tex_source_paths(

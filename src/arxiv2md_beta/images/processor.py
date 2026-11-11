@@ -68,6 +68,17 @@ def _compile_tex_figures(tex_source_info: TexSourceInfo, images_dir: Path) -> li
     preamble = source.split(r"\begin{document}", 1)[0]
     snippets = sorted(tex_source_info.extracted_dir.rglob("*.tex"))
     snippets = [p for p in snippets if p != main and ("tikzpicture" in p.read_text(encoding="utf-8", errors="ignore"))]
+    # audit6 B14: serial pdflatex costs up to 45s + 30s per snippet — an
+    # unbounded rglob on a TeX-heavy archive could stall a conversion for
+    # hours. Cap the compilation budget (images.tikz_snippet_cap, 0 =
+    # unlimited); truncated snippets simply keep no rasterized figure.
+    cap = get_settings().images.tikz_snippet_cap
+    if cap > 0 and len(snippets) > cap:
+        logger.info(
+            f"TikZ snippet compilation capped at {cap} of {len(snippets)} files "
+            f"(images.tikz_snippet_cap); raise the setting to compile the rest"
+        )
+        snippets = snippets[:cap]
     results: list[Path] = []
     pdflatex_available: bool | None = None  # probed once, then trusted
     for index, snippet in enumerate(snippets, 1):
@@ -469,7 +480,9 @@ def _process_single_image(
                 img = img.convert("RGB")
             if trim_whitespace:
                 img = _trim_whitespace(img, tolerance=trim_tolerance)
-            img.save(output_path, "PNG")
+            # audit6 B16: atomic write, same as the sibling branches — a torn
+            # PNG must never look like a successful conversion.
+            _atomic_write(lambda p: img.save(p, "PNG"), output_path)
             logger.debug(f"Converted {suffix} to PNG: {source_path} -> {output_path}")
         except (OSError, PermissionError, ValueError) as e:
             logger.warning(f"Failed to convert {suffix} {source_path}, copying as-is: {e}")

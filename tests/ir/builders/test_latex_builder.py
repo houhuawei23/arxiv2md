@@ -277,7 +277,7 @@ He said ``hello world'' to everyone.
         assert len(doc.sections) >= 1
 
     def test_footnote_converted_to_blocks(self):
-        r"""\footnote{...} is converted to superscript marker + footnote blocks."""
+        r"""\footnote{...} becomes an inline [^N] marker + a document-level definition."""
         tex = r"""\documentclass{article}
 \begin{document}
 Hello world\footnote{This is a footnote.}.
@@ -293,6 +293,48 @@ Hello world\footnote{This is a footnote.}.
         # Regression A13: footnote marker must render as [^N] via a semantic
         # LinkIR(kind="footnote"), not a baked-in TextIR.
         assert "[^1]" in md
+        # audit6 B2: the reference must have a real ``[^N]:`` definition —
+        # the content must not blend into the body text.
+        assert "[^1]: This is a footnote." in md
+        assert len(doc.footnotes) == 1
+        assert doc.footnotes[0].number == 1
+
+    def test_footnote_content_not_in_body(self):
+        """audit6 B2: the footnote body must not appear as an ordinary body paragraph."""
+        tex = r"""\documentclass{article}
+\begin{document}
+\section{Intro}
+Body sentence.\footnote{Secret footnote content.}
+\end{document}"""
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        emitter = MarkdownEmitter()
+        md = emitter.emit(doc)
+        body_section = md.split("[^1]:")[0]
+        assert "Secret footnote content." not in body_section
+        # Definitions land at the end of the document.
+        assert md.rstrip().endswith("[^1]: Secret footnote content.") or (
+            "[^1]: Secret footnote content." in md.split("\n\n")[-1]
+        )
+
+    def test_nested_header_level_is_clamped(self):
+        """audit6 B3: a Header nested in a Div clamps like the top-level branch."""
+        from arxiv2md_beta.ir.blocks import HeadingIR
+
+        # pandoc emits level 0 for \part/\chapter; a nested Header carrying
+        # it used to raise HeadingIR's ValidationError.
+        nested = {
+            "t": "Div",
+            "c": [
+                ["", [], []],
+                [{"t": "Header", "c": [0, ["part-anchor", [], []], [{"t": "Str", "c": "Part One"}]]}],
+            ],
+        }
+        blocks = LaTeXBuilder()._block_from_pandoc(nested)
+        headings = [b for b in blocks if isinstance(b, HeadingIR)]
+        assert headings and headings[0].level == 1
+        # And the top-level branch agrees for the same input.
+        sections, _leading = LaTeXBuilder()._build_sections([nested["c"][1][0]])
+        assert sections[0].level == 1
 
     def test_citation_converted_to_markers(self):
         r"""\cite{...} is converted to superscript citation markers."""
@@ -884,7 +926,7 @@ class TestBibliographySlotPreservation:
                 ],
             },
         ]
-        sections = B()._build_sections(blocks)
+        sections, _leading = B()._build_sections(blocks)
         refs = [s for s in sections if s.title == "References"]
         assert refs, "References section not materialized"
         return refs[0]
@@ -985,3 +1027,119 @@ class TestVerbatimCodeRoundTrip:
         md = MarkdownEmitter().emit(doc)
         assert "```x = 1" not in md  # content glued onto the opening fence
         assert "\nx = 1\n```" in md
+
+
+class TestPreHeaderBlocksRescued:
+    r"""audit6 B13: blocks before the first header must not be dropped.
+
+    Real content (non-standard abstract, dedication, equal-contribution
+    notes) used to vanish when it preceded the first ``\\section``; it now
+    lands in ``DocumentIR.front_matter`` (emitted before the abstract).
+    Headerless documents keep their single unnamed level-1 section, and
+    post-bibliography leftovers keep the trailing-section fallback.
+    """
+
+    def test_pre_header_content_lands_in_front_matter(self):
+        tex = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "Equal contribution: Alice and Bob designed the study.\n\n"
+            "\\section{Intro}\nBody text.\n\\end{document}"
+        )
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        assert doc.front_matter, "pre-header content was dropped"
+        texts = "".join(il.text for blk in doc.front_matter for il in getattr(blk, "inlines", []))
+        assert "Equal contribution" in texts
+        # And the main markdown carries it before the section body.
+        from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+        md = MarkdownEmitter().emit(doc)
+        assert md.index("Equal contribution") < md.index("Body text.")
+
+    def test_headerless_document_keeps_unnamed_section(self):
+        tex = "\\documentclass{article}\n\\begin{document}\nJust some paragraphs, no headers at all.\n\\end{document}"
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        assert len(doc.sections) == 1
+        assert not doc.front_matter
+        texts = "".join(il.text for blk in doc.sections[0].blocks for il in blk.inlines)
+        assert "no headers at all" in texts
+
+    def test_post_bibliography_content_still_trailing_section(self):
+        tex = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "\\section{Body}\nText.\n\n"
+            "\\begin{thebibliography}{9}\n"
+            "\\bibitem{a} Author A. Title A.\n"
+            "\\end{thebibliography}\n\n"
+            "Acknowledgements go here.\n\\end{document}"
+        )
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        assert not doc.front_matter, "post-bibliography content must not become front matter"
+        trailing = [s for s in doc.sections if s.title == ""]
+        assert trailing, "trailing content lost"
+        texts = [il.text for blk in trailing[0].blocks for il in getattr(blk, "inlines", [])]
+        assert any("Acknowledgements" in t for t in texts)
+
+
+class TestGlueStripRespectsVerbatim:
+    r"""audit6 B11: the \\hskip/\\vskip/\\mskip strip must not rewrite verbatim code."""
+
+    def test_verbatim_glue_literals_survive(self):
+        tex = (
+            "\\documentclass{article}\n\\begin{document}\n\\begin{verbatim}\n"
+            "x = width + \\hskip 10pt + \\vskip{5pt} + y\n"
+            "\\end{verbatim}\n"
+            "Real \\vskip 3pt glue\n"
+            "\\end{document}"
+        )
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        codes: list = []
+
+        def collect(blocks):
+            for b in blocks:
+                if b.type == "code":
+                    codes.append(b)
+                collect(getattr(b, "blocks", []))
+
+        for s in doc.sections:
+            collect(s.blocks)
+        assert len(codes) == 1
+        assert "\\hskip 10pt" in codes[0].text
+        assert "\\vskip{5pt}" in codes[0].text
+        # The real (non-verbatim) glue primitive is still stripped.
+        plain_texts = []
+
+        def collect_text(blocks):
+            for b in blocks:
+                if b.type == "paragraph":
+                    plain_texts.extend(il.text for il in b.inlines)
+                collect_text(getattr(b, "blocks", []))
+
+        for s in doc.sections:
+            collect_text(s.blocks)
+        joined = "".join(plain_texts)
+        # The real glue primitive is stripped (only the token; its argument
+        # "3pt" is ordinary text pandoc keeps).
+        assert "Real" in joined
+        assert "\\vskip" not in joined
+
+
+class TestSpanAnchorHandling:
+    """audit6 B17: span anchors honor include_anchors and escape the value."""
+
+    SPAN = {
+        "t": "Span",
+        "c": [['weird"id', [], []], [{"t": "Str", "c": "linked text"}]],
+    }
+
+    def test_anchor_emitted_and_escaped_when_enabled(self):
+        builder = LaTeXBuilder(include_anchors=True)
+        out = builder._inline_from_pandoc(self.SPAN)
+        assert out[0].type == "raw_inline"
+        assert out[0].content == '<a id="weird&quot;id"></a>'
+        assert out[1].text == "linked text"
+
+    def test_anchor_suppressed_when_disabled(self):
+        builder = LaTeXBuilder(include_anchors=False)
+        out = builder._inline_from_pandoc(self.SPAN)
+        assert all(getattr(il, "type", "") != "raw_inline" for il in out)
+        assert out[0].text == "linked text"

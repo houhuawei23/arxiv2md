@@ -116,6 +116,7 @@ async def ingest_paper(
                 section_filter_mode=params.section_filter_mode,
                 sections=sections,
                 remove_refs=params.remove_refs,
+                paper_output_dir=paper_output_dir,
             )
 
         try:

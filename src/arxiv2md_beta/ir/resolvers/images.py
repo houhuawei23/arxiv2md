@@ -71,14 +71,18 @@ class ImageResolver:
         return result
 
     def iter_assets(self) -> Iterator[tuple[str | int, Path]]:
-        """Yield ``(key, path)`` for every resolved asset.
+        r"""Yield ``(key, path)`` for every resolved asset.
 
-        Keys are the ``str`` stems from the stem map (yielded first) and the
-        ``int`` indices from the index map (yielded in ascending order). Exposes
-        the resolver's asset inventory so callers do not reach into the private
-        ``_stem_map`` / ``_index_map`` attributes.
+        Keys are the ``str`` stems from the stem map (yielded first), the
+        LaTeX ``\\includegraphics`` keys from the path map (audit6 B4: the
+        LaTeX path's assets previously never reached ``paper.assets.json``
+        because this inventory skipped ``_path_map``), and the ``int``
+        indices from the index map (yielded in ascending order). Exposes the
+        resolver's asset inventory so callers do not reach into the private
+        map attributes.
         """
         yield from self._stem_map.items()
+        yield from self._path_map.items()
         for idx in sorted(self._index_map):
             yield idx, self._index_map[idx]
 

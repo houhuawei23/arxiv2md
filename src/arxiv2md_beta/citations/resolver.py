@@ -139,6 +139,15 @@ class CitationResolver:
             return None
 
         logger.debug(f"Resolving DOI: {doi}")
+        try:
+            return await self._resolve_by_doi_inner(parsed, index, doi)
+        except Exception as e:
+            # Mirror the guard in _resolve_by_arxiv: one bad DOI must not
+            # fail the whole asyncio.gather batch (audit6 B15).
+            logger.warning(f"Failed to resolve DOI {doi}: {e}")
+            return None
+
+    async def _resolve_by_doi_inner(self, parsed: ParsedCitation, index: int, doi: str) -> CitationEntry | None:
         metadata = await fetch_crossref_metadata(doi, use_cache=self._use_cache)
 
         if not metadata:
