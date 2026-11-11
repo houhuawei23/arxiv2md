@@ -22,8 +22,7 @@ info-string because the builder read pandoc's CodeBlock ``[attr, text]`` as
 ``[attr, lang, text]`` (fixed in ``LaTeXBuilder._blocks_from_pandoc``).
 One known limitation remains pinned: an *inline* ``thebibliography``
 environment renders its bibitems merged into a single reference with the
-widest-label ``{9}`` leaking through (the .bbl path is unaffected); see
-REVIEW_2026-09-22b.md, finding N-1.
+widest-label ``{9}`` leaking through (the .bbl path is unaffected).
 """
 
 from __future__ import annotations

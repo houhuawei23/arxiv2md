@@ -1,6 +1,6 @@
 """Golden snapshot of the LaTeX-fixture IR pipeline output.
 
-Safety net for the 2026-07-19 refactor (see docs/REVIEW_2026-07-19.md).
+Safety net for the 2026-07-19 refactor.
 Locks the exact markdown (main / refs / appendix) and structured JSON
 (meta / document / assets) produced by running
 ``LaTeXBuilder -> PassPipeline -> MarkdownEmitter / JsonEmitter`` over

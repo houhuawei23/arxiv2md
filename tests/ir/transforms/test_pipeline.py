@@ -1,6 +1,6 @@
 """Tests for the canonical default-pipeline factory.
 
-Locks the fixes from the 2026-07-19 refactor (docs/REVIEW_2026-07-19.md Phase 4):
+Locks the fixes from the 2026-07-19 refactor (Phase 4):
 * SectionNumberingPass runs for LaTeX only (was missing on the local LaTeX
   archive path -> numbering diverged between the two LaTeX paths).
 * SectionFilterPass runs only when sections are selected (local archives
