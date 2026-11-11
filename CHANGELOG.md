@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed（2026-11-11：顶层小包按领域溶解——schemas/、query/、settings/ 消失，images 拍平）
+## [0.16.0] - 2026-11-11
+
+### Changed（顶层小包按领域溶解——schemas/、query/、settings/ 消失，images 拍平）
 
 行为零变化（每阶段全量 968 passed，ruff + mypy 门禁绿；纯移动/合并 + import 重写，无逻辑改动）。顶层条目 15 → 11，消除「按技术类别组织」的 grab-bag 包：
 

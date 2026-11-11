@@ -62,7 +62,7 @@ cd /tmp && arxiv2md-beta convert "https://zhuanlan.zhihu.com/p/20652273139738257
 ```bash
 # 1. 开发环境
 cd /home/hhw/workspace/60_Scripts/academic/arxiv2md-beta
-uv sync --extra browser && uv run pytest tests/ -q
+uv sync --extra browser --extra latex && uv run pytest tests/ -q
 
 # 2. 用户级安装（教训 2：--with 清单要全）
 uv tool install --force --editable --with playwright --with pypandoc --with TexSoup \
