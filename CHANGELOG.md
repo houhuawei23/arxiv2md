@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed（2026-11-11：构建后端 setuptools → uv_build，项目完全 uv 化）
+
+- **构建后端**：`[build-system]` 换为 uv 原生 `uv_build`（`requires = ["uv_build>=0.9.3,<0.10"]`），删除三段 `[tool.setuptools]` 配置。src 布局与 uv_build 默认期望一致，零 module 配置；`config/*.yml` 与 `environments/*.yml` 作为 module 内数据文件自动打包（wheel 实测含全部 yml）。清理后遗留的 `src/arxiv2md_beta.egg-info/` 构建残留不再生成。
+- **版本单源翻转**（audit5 T-6 后续）：uv_build 明确不支持 dynamic version（astral-sh/uv#14946 open），版本源从 `arxiv2md_beta.__version__` 翻转为 pyproject 静态 `version`；`__init__.py` 改为运行时 `importlib.metadata.version("arxiv2md-beta")` 解析（未安装的裸 checkout 回退 `"unknown"`）。T-6 守护测试 `test_version_single_sourced` 重写为比对 pyproject 声明值 ↔ `__version__` ↔ 安装元数据三方一致，可捕获「改了版本号忘跑 `uv sync`」的 stale editable dist。发版流程记入 `docs/OPERATIONS.md`「版本号」节。
+- **文档 uv 化**：README「安装」与 AGENTS「开发安装」由 `pip install -e ".[dev]"`（该 extra 已不存在，照抄必报错）改为 `uv sync [--extra latex|browser]`；AGENTS 技术栈「构建工具 setuptools」更新为 uv_build；`.pre-commit-config.yaml` 安装注释改 `uv run pre-commit install`，mypy hook exclude 移除已删的 `demo/`。
+- **验证**：`uv build` 产出 sdist + wheel（版本 0.15.1、数据文件齐全）；全量 pytest 与迁移前基线逐项一致（859 passed + 3 既有 failed + 12 既有 pypandoc errors，连续三轮稳定）；`uv run arxiv2md-beta --version` 正常。
+
 Web article ingestion（2026-11-08：微信公众号 + 通用博客页 → 博客风格 Markdown 目录）。
 
 ### Added（2026-11-09：知乎专栏 zhuanlan.zhihu.com 支持）

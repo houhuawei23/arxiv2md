@@ -52,16 +52,26 @@ class TestApplyCliOverridesExplicitOnly:
 
 
 def test_version_single_sourced() -> None:
-    """audit5 T-6: installed metadata version must equal arxiv2md_beta.__version__.
+    """audit5 T-6: installed metadata version must equal the declared version.
 
-    pyproject now declares dynamic = [version] read from the package attr;
-    the two sources can no longer drift.
+    Since the uv_build migration the version is declared statically in
+    pyproject.toml (uv_build rejects dynamic version) and resolved at runtime
+    via importlib.metadata; this guard catches a version bump that skipped
+    `uv sync` (stale editable dist).
     """
+    import re
     from importlib.metadata import PackageNotFoundError, version
+    from pathlib import Path
+
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    match = re.search(r'^version = "([^"]+)"$', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+    assert match, "pyproject.toml [project] version not found"
+    declared = match.group(1)
 
     from arxiv2md_beta import __version__
 
+    assert __version__ == declared
     try:
-        assert version("arxiv2md-beta") == __version__
+        assert version("arxiv2md-beta") == declared
     except PackageNotFoundError:  # pragma: no cover - non-installed checkout
         pytest.skip("package not installed in this environment")

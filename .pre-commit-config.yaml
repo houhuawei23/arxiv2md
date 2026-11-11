@@ -1,6 +1,6 @@
 # Pre-commit hooks for arxiv2md-beta
-# Install: pip install pre-commit && pre-commit install
-# Run manually: pre-commit run --all-files
+# Install: uv run pre-commit install
+# Run manually: uv run pre-commit run --all-files
 
 repos:
   # General file checks
@@ -50,4 +50,4 @@ repos:
           - types-Pillow
           - typer>=0.12.0
         args: [--ignore-missing-imports, --show-error-codes]
-        exclude: ^(tests/|demo/)
+        exclude: ^tests/

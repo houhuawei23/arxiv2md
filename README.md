@@ -42,10 +42,17 @@
 
 ## 安装
 
-### 基本安装
+项目完全使用 [uv](https://docs.astral.sh/uv/) 管理（依赖锁定 `uv.lock`、构建后端 `uv_build`）。开发环境：
 
 ```bash
-pip install -e .
+uv sync                        # 基本依赖 + dev 工具链（默认装 dev group）
+uv sync --extra browser        # 另装 Playwright（知乎专栏等 JS 挑战站点）
+```
+
+运行：
+
+```bash
+uv run arxiv2md-beta --version
 ```
 
 ### 安装 LaTeX 解析支持（可选）
@@ -57,13 +64,13 @@ LaTeX 解析模式需要 `pypandoc`，它依赖于系统安装的 Pandoc：
 sudo apt-get install pandoc
 
 # 安装 Python 依赖
-pip install -e ".[latex]"
+uv sync --extra latex
 ```
 
 或者使用 `pypandoc_binary`（自带 Pandoc）：
 
 ```bash
-pip install pypandoc_binary
+uv pip install pypandoc_binary
 ```
 
 ### 知乎专栏等 JS 挑战站点（可选 browser extra）
@@ -71,8 +78,10 @@ pip install pypandoc_binary
 知乎专栏（`zhuanlan.zhihu.com`）对纯 HTTP 客户端返回 403 反爬挑战页，需要无头浏览器渲染。Playwright 为可选依赖：
 
 ```bash
-pip install -e ".[browser]"   # uv tool 安装见 docs/OPERATIONS.md（不支持 --extra，用 --with）
+uv sync --extra browser
 ```
+
+用户级工具安装（`uv tool install` 不支持 `--extra`，用 `--with`）见 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)。
 
 有系统 Google Chrome 时无需 `playwright install chromium`。缺失时工具报错并给出安装指引。
 
@@ -359,7 +368,6 @@ arxiv2md-beta/
 │           └── logging_config.py
 ├── tests/
 │   └── ir/                       # IR 系统测试 (118 tests)
-├── demo/
 ├── pyproject.toml
 └── README.md
 ```
@@ -440,12 +448,6 @@ pytest tests/benchmarks/ --benchmark-only
 ```
 
 **说明**：集成测试里若未关闭 `use_cache`，可能命中 `~/.cache/arxiv2md-beta` 下已有缓存，从而绕过 `respx` 的 HTTP mock；仓库内相关用例已对 `fetch_arxiv_html` 使用 `use_cache=False`。
-
-运行 demo：
-
-```bash
-python demo/demo_arxiv2md_beta.py
-```
 
 ## 配置
 

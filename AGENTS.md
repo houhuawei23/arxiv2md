@@ -22,7 +22,7 @@
 ## 技术栈
 
 - **Python**: >= 3.10
-- **构建工具**: setuptools (PEP 517)
+- **构建工具**: uv_build (PEP 517, uv 原生后端；版本单源在 pyproject `version`，运行时经 importlib.metadata 解析)
 - **主要依赖**:
   - `beautifulsoup4`: HTML 解析
   - `httpx`: 异步 HTTP 客户端
@@ -41,7 +41,7 @@
 ```
 arxiv2md-beta/
 ├── src/arxiv2md_beta/          # 主源代码目录
-│   ├── __init__.py             # 包初始化，版本号
+│   ├── __init__.py             # 包初始化（版本经 importlib.metadata 解析）
 │   ├── exceptions.py           # 类型化异常 + 稳定退出码（1–8, 130）
 │   ├── contracts.py            # 跨层契约：ParsedArxivHtml / SectionNode / TexSourceInfo
 │   ├── params.py               # ConvertParams（CLI 与 ingestion 共享，避免 ingestion→cli 依赖倒置）
@@ -102,10 +102,8 @@ arxiv2md-beta/
 │   ├── settings/               # 配置加载与 schema
 │   └── utils/                  # 日志、进度、文件兼容、text（姓名匹配/去重/括号配平）等辅助函数
 ├── tests/                      # 测试目录
-├── demo/                       # 示例脚本
-├── docs/                       # 设计文档
+├── docs/                       # 设计文档（archive/ 为历史评审与计划）
 ├── pyproject.toml              # 项目配置和依赖
-├── requirements.txt            # 基础依赖列表
 └── README.md                   # 用户文档
 ```
 
@@ -153,15 +151,17 @@ MarkdownEmitter / JsonEmitter → Markdown / JSON
 
 ### 开发安装
 
+项目完全用 uv 管理（uv.lock 锁定、uv_build 后端）：
+
 ```bash
-# 基础安装
-pip install -e .
+# 基础安装（dev group 默认随 uv sync 安装）
+uv sync
 
 # 安装 LaTeX 解析支持（需要系统 Pandoc）
-pip install -e ".[latex]"
+uv sync --extra latex
 
-# 开发依赖
-pip install -e ".[dev]"
+# 知乎浏览器渲染（Playwright）
+uv sync --extra browser
 ```
 
 > 部署/升级/排障（uv tool 用户级 editable 安装、`--with` 清单、知乎浏览器渲染依赖）见 `docs/OPERATIONS.md`——改依赖后用户级环境不会自动跟进，需按其「例行升级流程」重装。

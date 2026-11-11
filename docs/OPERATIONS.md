@@ -70,3 +70,7 @@ uv tool install --force --editable --with playwright --with pypandoc --with TexS
 
 # 3. 冒烟验证（上面第 5 条的命令）
 ```
+
+## 版本号
+
+uv_build 迁移后版本单源在 `pyproject.toml` 的 `[project] version`（uv_build 不支持 dynamic version）；`arxiv2md_beta.__version__` 运行时经 importlib.metadata 解析，无需手改。发版流程：改 pyproject version → `uv sync`（刷新 editable dist 元数据）→ 按「例行升级流程」重装用户级环境。守护测试 `tests/test_p0_fixes.py::test_version_single_sourced` 会在漏跑 `uv sync` 时报警。

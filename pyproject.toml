@@ -1,8 +1,9 @@
 [project]
 name = "arxiv2md-beta"
-# Version single-sourcing (audit5 T-6): declared once in
-# arxiv2md_beta.__version__ and read from there at build time.
-dynamic = ["version"]
+# Version single-sourcing (audit5 T-6, uv_build migration): declared once here
+# (uv_build rejects dynamic version) and resolved at runtime via
+# importlib.metadata in arxiv2md_beta/__init__.py.
+version = "0.15.1"
 description = "Convert arXiv papers to Markdown with image support. Supports both HTML and LaTeX parsing modes."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { text = "MIT" }
@@ -40,17 +41,11 @@ browser = [
 arxiv2md-beta = "arxiv2md_beta.cli:main"
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools.dynamic]
-version = { attr = "arxiv2md_beta.__version__" }
-
-[tool.setuptools]
-packages = { find = { where = ["src"] } }
-
-[tool.setuptools.package-data]
-"arxiv2md_beta.config" = ["*.yml", "environments/*.yml"]
+# uv-native PEP 517 backend (full-uv migration). Layout matches its defaults:
+# src/arxiv2md_beta/__init__.py with dynamic __version__; non-Python files
+# under the module dir (config/*.yml) are packaged automatically.
+requires = ["uv_build>=0.9.3,<0.10"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -151,7 +146,7 @@ warn_unreachable = false
 strict_equality = false
 ignore_missing_imports = true
 show_error_codes = true
-exclude = ["tests/", "demo/"]
+exclude = ["tests/"]
 
 # uv-native dev group: `uv sync` installs it by default (the old
 # [project.optional-dependencies].dev extra was invisible to uv sync, so

@@ -1,3 +1,8 @@
 """arxiv2md-beta: Convert arXiv papers to Markdown with image support."""
 
-__version__ = "0.15.1"
+from importlib import metadata
+
+try:
+    __version__: str = metadata.version("arxiv2md-beta")
+except metadata.PackageNotFoundError:  # pragma: no cover - non-installed checkout
+    __version__ = "unknown"
