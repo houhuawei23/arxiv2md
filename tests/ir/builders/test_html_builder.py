@@ -775,7 +775,7 @@ class TestSvgFigures:
 
     def test_persist_inline_svgs_rasterizes_to_png(self, tmp_path) -> None:
         pytest.importorskip("cairosvg")
-        from arxiv2md_beta.ingestion.ir_finalize import persist_inline_svgs
+        from arxiv2md_beta.ingestion.finalize.finalize import persist_inline_svgs
 
         doc = HTMLBuilder(images_subdir="images").build(self.SVG_HTML, arxiv_id="1234.5678")
         written = persist_inline_svgs(doc, tmp_path)
@@ -788,7 +788,7 @@ class TestSvgFigures:
         assert fig.images[0].src == "images/figure-1.png"
 
     def test_persist_inline_svgs_falls_back_to_svg(self, tmp_path, monkeypatch) -> None:
-        import arxiv2md_beta.ingestion.ir_finalize as ir_finalize
+        import arxiv2md_beta.ingestion.finalize.finalize as ir_finalize
 
         monkeypatch.setattr(ir_finalize, "_rasterize_svg", lambda *a, **k: False)
         doc = HTMLBuilder(images_subdir="images").build(self.SVG_HTML, arxiv_id="1234.5678")

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed（2026-11-11：包组织按数据流重构——sources/ 源适配层、web/ 独立旁路、ingestion/output 内部分包）
+
+行为零变化（全程 968 passed / 0 failed，ruff + mypy 门禁绿；纯目录移动 + import 重写，无逻辑改动）：
+
+- **新增 `sources/` 源适配层**：原顶级 `html/` → `sources/html/`（ar5iv/arXiv HTML 解析），`latex/` → `sources/latex/`。数据流分层由此显式成级：`network`（取源）→ `sources`（解析为契约对象）→ `ir/builders`（契约 → DocumentIR）→ `transforms` → `emitters` → `output`。`ir/builders` 成为 ir 中唯一依赖 sources 的成员（前端桥，定位记入 architecture.md）。
+- **`web/` 独立顶级包**：`ingestion/web.py` + `ingestion/browser.py` → `web/{ingest,browser,constants}.py`。Web 文章（微信/知乎/通用博客）与论文 IR 管线在包结构上彻底分离；`CHROME_USER_AGENT` 常量随唯一消费者迁入 `web/constants.py`（原 `ingestion/_constants.py` 整个删除）。
+- **`ingestion/` 内部分包**：共享构建 `ingestion/_builders.py` / `_files.py` → `ingestion/build/{builders,files}.py`；共享收尾 `ir_finalize.py` / `persist.py` → `ingestion/finalize/{finalize,persist}.py`。编排 4 件（orchestrator/latex/local/local_html）+ build 2 件 + finalize 2 件的层级一目了然。
+- **`output/` 内部分包**：markdown 后处理 `markdown_postprocess.py` / `markdown_utils.py` / `front_matter.py` → `output/markdown/{postprocess,utils,front_matter}.py`；`metadata.py` → `output/metadata/paper_yml.py`、`paper_yml_path.py` → `output/metadata/paper_yml_path.py`；`layout.py` / `manifest.py` / `quality_gate.py` 留在 output 顶层。
+- **三处越层依赖修复**（import 方向倒置，行为不变）：
+  - `output → latex`：`output/metadata_tex.py`（TeX 机构富化编排，本就不碰输出层）→ `sources/latex/enrichment.py`；
+  - `network → citations`：`clean_citation_key_token` / `extract_citation_surname`（纯文本工具）→ `utils/text.py`，Atom-feed BibTeX 生成不再依赖 citations 包；
+  - `ingestion/web → ingestion` 随 web 独立自然消除。
+  修复后包间依赖实测无环且沿数据流单向（图见 `docs/architecture.md`「总分层」）。
+- **文档同步**：AGENTS.md 模块地图按新树逐文件重新生成；README 项目结构、docs/architecture.md（总分层图 + 包间依赖图 + sources/ 节）同步更新。
+
 ### Changed（2026-11-11：全库代码审计四批次：死代码清理、Bug 修复、重复合并、大文件拆分）
 
 4 个并行审查 agent 全库审计（118 文件 / 23.4k 行，调用路径级证据）后按四批次落地，全程 968 passed / 0 failed，golden 快照仅随死字段删除有意再生一次：

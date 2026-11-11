@@ -21,16 +21,12 @@ from arxiv2md_beta.exceptions import (
     ParseError,
     StorageError,
 )
-from arxiv2md_beta.html.parser import ParsedArxivHtml, parse_arxiv_html
 from arxiv2md_beta.images.processor import process_images_async
-from arxiv2md_beta.ingestion.ir_finalize import FinalizeContext, finalize_ingestion_output
+from arxiv2md_beta.ingestion.finalize.finalize import FinalizeContext, finalize_ingestion_output
 from arxiv2md_beta.ir import HTMLBuilder
 from arxiv2md_beta.ir.document import AuthorIR, DocumentIR
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
-from arxiv2md_beta.latex.tex_source import (
-    fetch_and_extract_tex_source,
-)
 from arxiv2md_beta.network.arxiv_api import (
     author_display_names_from_metadata,
     fetch_arxiv_metadata,
@@ -40,14 +36,18 @@ from arxiv2md_beta.network.arxiv_api import (
 )
 from arxiv2md_beta.network.fetch import fetch_arxiv_html
 from arxiv2md_beta.output.layout import create_paper_output_dir, determine_output_dir
-from arxiv2md_beta.output.metadata import save_paper_metadata
-from arxiv2md_beta.output.metadata_tex import merge_tex_affiliations_if_configured
+from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.query.parser import parse_arxiv_input
 from arxiv2md_beta.query.sections import collect_sections
 from arxiv2md_beta.schemas import ArxivQuery, IngestionMetadata, IngestionResult
 from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.settings.schema import AppSettings
+from arxiv2md_beta.sources.html.parser import ParsedArxivHtml, parse_arxiv_html
+from arxiv2md_beta.sources.latex.enrichment import merge_tex_affiliations_if_configured
+from arxiv2md_beta.sources.latex.tex_source import (
+    fetch_and_extract_tex_source,
+)
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.utils.performance import PerformanceMonitor
@@ -177,7 +177,7 @@ class IngestionOrchestrator:
         logger.info(f"[{self._query.arxiv_id}] Emitting markdown and writing outputs...")
         with self._performance.stage("emit_markdown"):
             # The same shared tail as the LaTeX / local ingestion paths
-            # (ingestion.ir_finalize.finalize_ingestion_output) — one
+            # (ingestion.finalize.finalize.finalize_ingestion_output) — one
             # implementation instead of a drifted second one. Emission and
             # the structured-export deep copy are CPU/disk-bound: offload the
             # whole tail so concurrent batch papers keep making progress.
@@ -365,8 +365,8 @@ class IngestionOrchestrator:
         — an unrepaired figure still converts, just without labels.
         """
         from arxiv2md_beta.exceptions import NonRetryableNetworkError
-        from arxiv2md_beta.html.svg_repair import labelless_picture_svg_spans, substitute_svgs_from_ar5iv
         from arxiv2md_beta.network.download import fetch_text_with_retries
+        from arxiv2md_beta.sources.html.svg_repair import labelless_picture_svg_spans, substitute_svgs_from_ar5iv
 
         spans = labelless_picture_svg_spans(self._html)
         if not spans:
@@ -606,12 +606,12 @@ class IngestionOrchestrator:
         if self._image_resolver is not None:
             # Shared with the local / LaTeX paths (audit6 B4) — same step,
             # same ordering (before transforms / emitters) as before.
-            from arxiv2md_beta.ingestion._builders import populate_assets
+            from arxiv2md_beta.ingestion.build.builders import populate_assets
 
             populate_assets(self._doc, self._image_resolver, self._paper_output_dir)
         # Inline <svg> figures collected by the builder are persisted here
         # (the builder itself performs no file I/O).
-        from arxiv2md_beta.ingestion.ir_finalize import persist_inline_svgs
+        from arxiv2md_beta.ingestion.finalize.finalize import persist_inline_svgs
 
         persist_inline_svgs(self._doc, self._paper_output_dir)
 

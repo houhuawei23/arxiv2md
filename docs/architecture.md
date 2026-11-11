@@ -1,6 +1,6 @@
 # arxiv2md-beta 架构
 
-> 状态反映 2026-11-11 四批次代码审计（死代码清理 / 18 项 bug 修复 / 去重重构 / 大文件拆分，见 `CHANGELOG.md`）之后，全部事实核对自当前源码。
+> 状态反映 2026-11-11 四批次代码审计（死代码清理 / 18 项 bug 修复 / 去重重构 / 大文件拆分）与随后的包组织重构（按数据流分层：`sources/`、`web/` 顶级包、`ingestion`/`output` 内部分包）之后，全部事实核对自当前源码。变更史见 `CHANGELOG.md`。
 
 ## 设计主导思想
 
@@ -11,29 +11,47 @@
 ## 总分层
 
 ```
-CLI (typer)          cli/app.py（命令注册 + 全局错误守卫）
+入口                 cli/app.py（命令注册 + 全局错误守卫）
                      cli/runner/{convert,batch,images,paper_yml,bibtex}.py、cli/search_cmd.py、cli/config_cmd.py
    │
 路由                 cli/runner/convert.py::run_convert_flow
    │                   5 路分支：本地 HTML / 本地归档 / 远程 LaTeX / 远程 HTML（默认）/ Web 文章
-   │                   └─ Web 源 → ingestion/web.py（博客风格输出 <slug>/index.md，不经论文 persist 尾部）
+   │                   └─ Web 源 → web/ingest.py（博客风格输出 <slug>/index.md，不经论文 persist 尾部）
    │                 汇聚：cli/output_finalize.py::finalize_convert_output
 Ingestion            ingestion/orchestrator.py（远程 HTML，三阶段 run()）
-                     ingestion/{latex,local,local_html}.py；共享构建 _builders.py；共享尾 ir_finalize.py；
-                     落盘业务层 persist.py（质量门 / 命名 / 写盘 / PDF / manifest）
+                     ingestion/{latex,local,local_html}.py
+                     共享构建 ingestion/build/{builders,files}.py；
+                     共享尾 ingestion/finalize/{finalize,persist}.py（emit / 结构化导出 / 质量门 / 命名 / 写盘 / PDF / manifest）
    │
 IR 三层              ir/builders → ir/transforms → ir/emitters（ir/{document,blocks,inlines,assets}.py 数据模型）
    │                 ir/transforms/pipeline.py::build_default_pipeline（唯一管线工厂）
    │
-输出                 output/{layout,markdown_postprocess,markdown_utils,metadata,metadata_tex,
-   │                 front_matter,manifest,quality_gate,paper_yml_path}
-基础设施             network/（http,retry,download,fetch,arxiv_api,arxiv_search,arxiv_abs_html,
+源适配               sources/html/（parser,authors,degraded,svg_repair）
+                     sources/latex/（tex_source,includes,author_affiliations,enrichment）
+   │
+取源                 network/（http,retry,download,fetch,arxiv_api,arxiv_search,arxiv_abs_html,
                      crossref_api,openalex_api,author_enrichment,mirror）
-                     html/（parser,authors,degraded,svg_repair）
-                     latex/（includes,tex_source,author_affiliations）
-                     images/（processor,extract）
-                     query/、schemas/、settings/、citations/、utils/
+   │
+输出                 output/{layout,manifest,quality_gate}
+                     output/markdown/{postprocess,utils,front_matter}
+                     output/metadata/{paper_yml,paper_yml_path}
+横切                 images/、citations/、query/、schemas/、settings/、utils/、web/（独立旁路）
 ```
+
+### 包间依赖（实测，无环）
+
+```
+cli       → ingestion, web, citations, images, network, output, query, schemas, settings, sources, utils
+ingestion → sources, ir, network, output, images, query, schemas, settings, utils
+web       → network, output, query, utils
+ir        → sources（前端桥，见下）, schemas, settings, utils
+sources   → network, settings, utils
+output    → settings, utils
+network   → settings, utils
+citations → network, utils
+```
+
+方向即数据流：入口 → 编排 → （取源 → 源适配 → IR → 输出）。新增包间依赖前先对照此图。
 
 ## 输入路径（5 条）
 
@@ -41,15 +59,15 @@ IR 三层              ir/builders → ir/transforms → ir/emitters（ir/{docum
 
 | 输入模式 | 触发条件 | 入口 | Builder |
 |---|---|---|---|
-| 远程 arXiv HTML | `convert <id|url>`（默认） | `IngestionOrchestrator.run` | HTMLBuilder |
+| 远程 arXiv HTML | `convert <id\|url>`（默认） | `IngestionOrchestrator.run` | HTMLBuilder |
 | 远程 arXiv LaTeX | `--parser latex` | `ingest_paper`（`ingestion/latex.py`） | LaTeXBuilder |
 | 本地 HTML 文件 | `convert path.html` | `ingest_local_html` | HTMLBuilder |
 | 本地归档 | `convert paper.tar.gz` | `ingest_local_archive`（自动探测 TeX/HTML） | LaTeX 或 HTML Builder |
-| Web 文章 | 非 arXiv 的 `http(s)` URL（URL 判别） | `ingestion/web.py::ingest_web_article` | 专用抽取器（非 IR） |
+| Web 文章 | 非 arXiv 的 `http(s)` URL（URL 判别） | `web/ingest.py::ingest_web_article` | 专用抽取器（非 IR） |
 
 - 公共 API `ingestion.ingest_paper()` 现仅是远程 LaTeX 入口；HTML 需用 `IngestionOrchestrator`（`ingestion/__init__.py` 顶部注释即此约定）。
-- 四条论文路径共享同一构建/收尾：构建入口 `ingestion/_builders.py`（`build_html_document` / `build_latex_document`），收尾 `ingestion/ir_finalize.py`（`finalize_ingestion_output` → `IngestionMetadata`）。
-- **Web 路径不走 IR**：微信公众号 / 知乎专栏 / 通用博客页由 `ingestion/web.py` 直接抽取为 Markdown（trafilatura 主内容抽取，空结果降级 markdownify 整页），输出 `<slug>/index.md` + `images/`，图片全部本地化、链接重写为相对路径。知乎专栏 403 反爬页自动降级 `ingestion/browser.py` 的 Playwright 无头渲染（`channel="chrome"`，优先系统 Chrome）。
+- 四条论文路径共享同一构建/收尾：构建入口 `ingestion/build/builders.py`（`build_html_document` / `build_latex_document`），收尾 `ingestion/finalize/finalize.py`（`finalize_ingestion_output` → `IngestionMetadata`），落盘 `ingestion/finalize/persist.py`。
+- **Web 路径不走 IR**：微信公众号 / 知乎专栏 / 通用博客页由独立顶级包 `web/` 直接抽取为 Markdown（trafilatura 主内容抽取，空结果降级 markdownify 整页），输出 `<slug>/index.md` + `images/`，图片全部本地化、链接重写为相对路径。知乎专栏 403 反爬页自动降级 `web/browser.py` 的 Playwright 无头渲染（`channel="chrome"`，优先系统 Chrome）。
 
 ## 数据流（论文路径）
 
@@ -99,7 +117,7 @@ CPU 密集步骤经 `asyncio.to_thread` 卸载，batch 模式下事件循环可�
 
 ### 1. Builder（前端，`ir/builders/`）
 
-格式 → `DocumentIR`。封装全部 BS4 / Pandoc 细节，IR 层不接触原始格式（唯一泄漏是保底 `RawBlockIR(format=…)`，按设计保留原始内容不丢失）。
+格式 → `DocumentIR`。封装全部 BS4 / Pandoc 细节，IR 层不接触原始格式（唯一泄漏是保底 `RawBlockIR(format=…)`，按设计保留原始内容不丢失）。Builder 是 `ir/` 中**唯一**允许依赖 `sources/` 的成员（前端桥：compiler 里 parser/lexer 本就属于 front-end）——`transforms` 与 `emitters` 必须保持纯 IR。
 
 - `html.py::HTMLBuilder`：消费 `ParsedArxivHtml`（契约在 `contracts.py`），直接复用解析结果避免二次 BS4 解析。
 - `latex.py::LaTeXBuilder`：调 pypandoc 转 Pandoc AST 再映射到 IR。
@@ -148,7 +166,7 @@ Pydantic v2 discriminated union（`Annotated[... | Field(discriminator="type")]`
 
 ## 后处理（单次，emission 层）
 
-`output/markdown_postprocess.py::finalize_markdown` = `format_markdown_output ∘ clean_markdown_output`（锚点换行、表格标题、display-math 简化、bullet 去重、空行压缩、可选剥锚点、数学 LaTeX 清洗、`$` 间距）。由 `emit_split_markdown` 在 emit 后**单次**应用；CLI finalize 层不再做第二遍。
+`output/markdown/postprocess.py::finalize_markdown` = `format_markdown_output ∘ clean_markdown_output`（锚点换行、表格标题、display-math 简化、bullet 去重、空行压缩、可选剥锚点、数学 LaTeX 清洗、`$` 间距）。由 `emit_split_markdown` 在 emit 后**单次**应用；CLI finalize 层不再做第二遍。
 
 sidecar 拆分（main / references / appendix）由 `split_ir_sections` 在 IR 层完成，references sidecar 清空 abstract 防泄漏；`settings.output.include_anchors` 决定是否剥锚点。
 
@@ -161,15 +179,18 @@ sidecar 拆分（main / references / appendix）由 `split_ir_sections` 在 IR �
 - `network/author_enrichment.py` + `openalex_api.py`：OpenAlex 机构补全（ORCID 匹配）+ arXiv abs 页作者提示合并；`arxiv_abs_html.py` 抓 abs 页。
 - `network/arxiv_api.py`：Atom API 元数据；`arxiv_search.py`：`search` 子命令的查询 API；`fetch.py`：ar5iv/arXiv HTML 抓取；`mirror.py`：镜像 URL 构造。
 
-## html/ 与 latex/（源级解析）
+## sources/（源适配层）
 
-- `html/parser.py`：BeautifulSoup 解析器 → `ParsedArxivHtml`（契约在 `contracts.py`）。
-- `html/authors.py`：作者-单位抽取，五种策略 + 启发式关键词表。
-- `html/degraded.py`：退化 LaTeXML 输出（标题/摘要/label 丢失）的文档根恢复启发式。
-- `html/svg_repair.py`：SVG 修复。
-- `latex/includes.py`：递归展开 `\input` / `\include` / `\lstinputlisting`（循环引用、缺失文件、孤立 `\end{...}` 处理），多文件 TeX 工程合并为单一字符串交 pandoc。
-- `latex/tex_source.py`：TeX 源下载 / 缓存 / 归档解压（staging swap；契约 `TexSourceInfo` 在 `contracts.py`）。
-- `latex/author_affiliations.py`：TeX 侧作者-单位解析（含 `\icmltitle` / `\title` / `\affiliation{}` 内 logo 排除，与 ar5iv 插图顺序对齐）。
+格式感知解析，产出契约对象（`ParsedArxivHtml` / `TexSourceInfo`，契约在 `contracts.py`），是 `network`（取源）与 `ir/builders`（建 IR）之间的明确一级：
+
+- `sources/html/parser.py`：BeautifulSoup 解析器 → `ParsedArxivHtml`。
+- `sources/html/authors.py`：作者-单位抽取，五种策略 + 启发式关键词表。
+- `sources/html/degraded.py`：退化 LaTeXML 输出（标题/摘要/label 丢失）的文档根恢复启发式。
+- `sources/html/svg_repair.py`：SVG 修复。
+- `sources/latex/tex_source.py`：TeX 源下载 / 缓存 / 归档解压（staging swap）。
+- `sources/latex/includes.py`：递归展开 `\input` / `\include` / `\lstinputlisting`（循环引用、缺失文件、孤立 `\end{...}` 处理），多文件 TeX 工程合并为单一字符串交 pandoc。
+- `sources/latex/author_affiliations.py`：TeX 侧作者-单位解析（含 `\icmltitle` / `\title` / `\affiliation{}` 内 logo 排除，与 ar5iv 插图顺序对齐）。
+- `sources/latex/enrichment.py`：TeX 机构富化编排（settings 门 + 下载 + 合并），`convert` 与 `paper-yml` 共用——原在 `output/metadata_tex.py`，因 output 层不应反向依赖源解析而移入此层。
 
 ## 异常体系
 
@@ -207,7 +228,8 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 - **`SCHEMA_VERSION` 单一源**：`schemas/structured.py`。
 - **版本号单一源**：pyproject `version`，运行时 `importlib.metadata` 解析（守护测试 `test_version_single_sourced`）。
 - **共享 HTTP client 跨 loop 重建**；batch 并发靠 `asyncio.to_thread` 卸载 + 全局并发上限（`http.max_concurrent_requests`、`images.global_max_concurrency`）。
-- **共享常量单一来源**：`ingestion/_constants.py::CHROME_USER_AGENT`（web 抓取 UA），图片复制统一走 `ingestion/_files.py`。
+- **共享常量单一来源**：`web/constants.py::CHROME_USER_AGENT`（web 抓取 UA，唯二消费者是 `web/ingest.py` 与 `web/browser.py`），图片复制统一走 `ingestion/build/files.py`。
+- **包间依赖单向无环**：见「总分层」的实测依赖图；`ir/` 中只有 `builders/` 允许依赖 `sources/`（前端桥），`network` 不依赖 `citations`（姓氏/key 工具下沉 `utils/text.py`），`output` 不依赖 `sources`。
 
 ## 已知技术债
 

@@ -8,7 +8,7 @@ section, and the ``<title>`` tag ends up holding the first figure caption.
 
 from __future__ import annotations
 
-from arxiv2md_beta.html.parser import parse_arxiv_html
+from arxiv2md_beta.sources.html.parser import parse_arxiv_html
 
 _DEGRADED_HTML = """
 <html><head><title>Figure 1: (Left) The effect of current RLVR on LLM's reasoning

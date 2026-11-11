@@ -7,7 +7,7 @@ from pathlib import Path
 from loguru import logger
 
 from arxiv2md_beta.images.processor import ProcessedImages, process_images_async
-from arxiv2md_beta.latex.tex_source import fetch_and_extract_tex_source
+from arxiv2md_beta.sources.latex.tex_source import fetch_and_extract_tex_source
 
 
 async def extract_arxiv_images(

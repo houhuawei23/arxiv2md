@@ -9,10 +9,10 @@ from pathlib import Path
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import IngestionError
 from arxiv2md_beta.ir.document import DocumentIR
-from arxiv2md_beta.latex.tex_source import ArchiveExtractionError, extract_local_archive
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult, LocalArchiveQuery
 from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.sources.latex.tex_source import ArchiveExtractionError, extract_local_archive
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.utils.text import find_matching_brace_end
 
@@ -99,7 +99,7 @@ async def _finalize_local_archive(
     Split Markdown emission + paper.yml + structured export; the yml data
     and metadata carry the archive path both flavors share.
     """
-    from arxiv2md_beta.ingestion.ir_finalize import FinalizeContext, finalize_ingestion_output
+    from arxiv2md_beta.ingestion.finalize.finalize import FinalizeContext, finalize_ingestion_output
 
     ctx = FinalizeContext(
         params=params,
@@ -130,7 +130,7 @@ async def _ingest_latex_archive(
     base_output_dir: Path,
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process a LaTeX-based local archive via the IR pipeline."""
-    from arxiv2md_beta.ingestion._builders import build_latex_from_tex_source
+    from arxiv2md_beta.ingestion.build.builders import build_latex_from_tex_source
     from arxiv2md_beta.output.layout import create_paper_output_dir
 
     # Pre-extract metadata from raw TeX (best-effort, for output-dir naming).
@@ -193,9 +193,9 @@ async def _ingest_html_archive(
     base_output_dir: Path,
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process an HTML-based local archive via the IR pipeline."""
-    from arxiv2md_beta.html.parser import parse_arxiv_html
-    from arxiv2md_beta.ingestion._builders import build_local_html_document
+    from arxiv2md_beta.ingestion.build.builders import build_local_html_document
     from arxiv2md_beta.output.layout import create_paper_output_dir
+    from arxiv2md_beta.sources.html.parser import parse_arxiv_html
 
     # Find main HTML file (look for index.html, abstract.html, or largest file)
     main_html_file = _find_main_html_file(extracted_dir, html_files)

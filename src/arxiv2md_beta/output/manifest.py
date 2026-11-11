@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from arxiv2md_beta.output.markdown_utils import count_tokens
+from arxiv2md_beta.output.markdown.utils import count_tokens
 from arxiv2md_beta.utils.logging_config import get_logger
 
 logger = get_logger()

@@ -33,8 +33,8 @@ from arxiv2md_beta.ir import (
 from arxiv2md_beta.ir.emitters.json_emitter import JsonEmitter
 from arxiv2md_beta.ir.resolvers import ImageResolver
 from arxiv2md_beta.ir.transforms import build_default_pipeline
-from arxiv2md_beta.latex.includes import resolve_latex_includes
 from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_paper.tex"
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
@@ -58,7 +58,7 @@ def _emit_parts(doc):
     # Lazy import: arxiv2md_beta.ingestion package init pulls in cli, which
     # would cycle if loaded at test-module import time. By runtime the app
     # graph is already loaded.
-    from arxiv2md_beta.ingestion.ir_finalize import emit_split_markdown
+    from arxiv2md_beta.ingestion.finalize.finalize import emit_split_markdown
 
     # Use the shared finalization helper so the golden reflects real
     # production output (single format+clean pass, sidecars without abstract).

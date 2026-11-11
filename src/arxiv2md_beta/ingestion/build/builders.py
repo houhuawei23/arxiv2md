@@ -22,7 +22,7 @@ from arxiv2md_beta.images.processor import (
     build_latex_image_label_map,
     process_images_async,
 )
-from arxiv2md_beta.ingestion.ir_finalize import persist_inline_svgs
+from arxiv2md_beta.ingestion.finalize.finalize import persist_inline_svgs
 from arxiv2md_beta.ir import HTMLBuilder, LaTeXBuilder
 from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.ir.resolvers import ImageResolver
@@ -167,7 +167,7 @@ async def build_latex_from_tex_source(
     latex_image_map = build_latex_image_label_map(tex_source_info, processed_images)
 
     def _build_ir() -> DocumentIR:
-        from arxiv2md_beta.latex.includes import resolve_latex_includes
+        from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
         main_tex = tex_source_info.main_tex_file
         assert main_tex is not None
@@ -237,7 +237,7 @@ async def build_local_html_document(
     # are IO-bound: off the loop, audit5 X9)
     copied = 0
     if not params.no_images and image_sources_dir is not None:
-        from arxiv2md_beta.ingestion._files import collect_image_sources, copy_images_into
+        from arxiv2md_beta.ingestion.build.files import collect_image_sources, copy_images_into
 
         copied = await asyncio.to_thread(copy_images_into, collect_image_sources(image_sources_dir), images_dir)
     if log_copied and copied > 0:

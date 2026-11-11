@@ -107,7 +107,7 @@ class MarkdownEmitter(IREmitter):
 
     ``include_anchors`` (default: ``settings.output.include_anchors``) decides
     whether ``<a id>`` anchors are emitted at all. It used to be the other way
-    round — the emitter always wrote anchors and ``markdown_postprocess``
+    round — the emitter always wrote anchors and ``output.markdown.postprocess``
     stripped them back off — which shipped dead fragment links that a text
     layer then had to flatten; emitting them conditionally is one decision in
     one place.

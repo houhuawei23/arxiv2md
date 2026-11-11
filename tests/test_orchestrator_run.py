@@ -14,7 +14,7 @@ import pytest
 
 import arxiv2md_beta.ingestion.orchestrator as orch_module
 from arxiv2md_beta.exceptions import NetworkError
-from arxiv2md_beta.ingestion.ir_finalize import strip_abstract_heading
+from arxiv2md_beta.ingestion.finalize.finalize import strip_abstract_heading
 from arxiv2md_beta.ingestion.orchestrator import IngestionOrchestrator
 from arxiv2md_beta.ir.blocks import HeadingIR, ParagraphIR
 from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR
@@ -129,7 +129,7 @@ async def test_run_propagates_save_failure(tmp_path, monkeypatch) -> None:
 
     # finalize_ingestion_output resolves save_paper_metadata lazily from the
     # output.metadata module, so patch it there.
-    monkeypatch.setattr("arxiv2md_beta.output.metadata.save_paper_metadata", boom)
+    monkeypatch.setattr("arxiv2md_beta.output.metadata.paper_yml.save_paper_metadata", boom)
 
     orch = _orch(tmp_path)
     with pytest.raises(ValueError, match="injected"):
@@ -145,7 +145,7 @@ async def test_run_propagates_structured_export_failure(tmp_path, monkeypatch) -
     def boom(*args, **kwargs) -> dict:
         raise ValueError("injected: structured export bug")
 
-    monkeypatch.setattr("arxiv2md_beta.ingestion.ir_finalize.run_structured_export", boom)
+    monkeypatch.setattr("arxiv2md_beta.ingestion.finalize.finalize.run_structured_export", boom)
     orch = _orch(tmp_path)
     monkeypatch.setattr(orch, "params", orch.params.__class__(**{**orch.params.__dict__, "structured_output": "full"}))
 

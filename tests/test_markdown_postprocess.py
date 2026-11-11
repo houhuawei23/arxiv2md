@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
-from arxiv2md_beta.output.markdown_postprocess import _clean_math_latex, clean_markdown_output
+from arxiv2md_beta.output.markdown.postprocess import _clean_math_latex, clean_markdown_output
 
 
 class TestAnchorEmission:
@@ -129,7 +129,7 @@ class TestCleanMathAndSpacingEdges:
     ]
 
     def test_edge_cases(self) -> None:
-        from arxiv2md_beta.output.markdown_postprocess import _clean_math_and_spacing
+        from arxiv2md_beta.output.markdown.postprocess import _clean_math_and_spacing
 
         for source, expected in self.CASES:
             assert _clean_math_and_spacing(source) == expected, f"input: {source!r}"
@@ -137,7 +137,7 @@ class TestCleanMathAndSpacingEdges:
     def test_empty_display_region_does_not_raise(self) -> None:
         # Regression: "$$$$$" (inline followed by an empty "$$$$" display
         # region) used to IndexError in the inline spacing lookahead.
-        from arxiv2md_beta.output.markdown_postprocess import _clean_math_and_spacing
+        from arxiv2md_beta.output.markdown.postprocess import _clean_math_and_spacing
 
         assert _clean_math_and_spacing("$x$$$$$") == "$x$$$\n\n$$"
         assert _clean_math_and_spacing("$a$$$$") == "$a$$$$"
@@ -147,7 +147,7 @@ class TestFencedCodeProtection:
     """Postprocessing must never rewrite the contents of code blocks."""
 
     def test_fenced_dollars_and_table_untouched(self) -> None:
-        from arxiv2md_beta.output.markdown_postprocess import clean_markdown_output
+        from arxiv2md_beta.output.markdown.postprocess import clean_markdown_output
 
         text = "```bash\nprice $5 and $10 total\n**Table 1: demo**\n\n\n\nkeep blank lines\n```\n"
         result = clean_markdown_output(text)
@@ -156,26 +156,26 @@ class TestFencedCodeProtection:
         assert inner == "price $5 and $10 total\n**Table 1: demo**\n\n\n\nkeep blank lines"
 
     def test_fenced_code_survives_format_markdown_output(self) -> None:
-        from arxiv2md_beta.output.markdown_utils import format_markdown_output
+        from arxiv2md_beta.output.markdown.utils import format_markdown_output
 
         text = "```\n**Table 1: demo**\n| a | b |\n```"
         assert format_markdown_output(text) == text
 
     def test_inline_code_dollars_untouched(self) -> None:
-        from arxiv2md_beta.output.markdown_postprocess import clean_markdown_output
+        from arxiv2md_beta.output.markdown.postprocess import clean_markdown_output
 
         text = "run `$HOME $USER` and `$x$` now\n"
         result = clean_markdown_output(text)
         assert result == "run `$HOME $USER` and `$x$` now\n"
 
     def test_tilde_fence_untouched(self) -> None:
-        from arxiv2md_beta.output.markdown_postprocess import clean_markdown_output
+        from arxiv2md_beta.output.markdown.postprocess import clean_markdown_output
 
         text = "~~~\n$5 $$ 10\n~~~\n"
         assert "$5 $$ 10" in clean_markdown_output(text)
 
     def test_unclosed_fence_safe(self) -> None:
-        from arxiv2md_beta.output.markdown_postprocess import clean_markdown_output
+        from arxiv2md_beta.output.markdown.postprocess import clean_markdown_output
 
         text = "intro\n\n```python\nx = '$5 and $10'\n"
         result = clean_markdown_output(text)
@@ -188,7 +188,7 @@ class TestFencedCodeProtection:
         "{0,7}" became a format field and every fence read as unclosed —
         silently exempting the rest of the document from all rules.
         """
-        from arxiv2md_beta.output.markdown_postprocess import clean_markdown_output
+        from arxiv2md_beta.output.markdown.postprocess import clean_markdown_output
 
         text = "```\ncode $5 here\n```\n\nanswer$x$is here\n"
         result = clean_markdown_output(text)
@@ -245,7 +245,7 @@ def test_clean_markdown_output_lifts_fences_once(monkeypatch) -> None:
     """
     import re
 
-    from arxiv2md_beta.output import markdown_postprocess as mp
+    from arxiv2md_beta.output.markdown import postprocess as mp
 
     calls = {"n": 0}
     real = mp.protect_fenced_code
@@ -268,7 +268,7 @@ def test_many_rejected_flanking_candidates_stay_literal() -> None:
     Each rejected candidate used to re-join the whole token window
     (O(n²) on pathological input); output must stay identical.
     """
-    from arxiv2md_beta.output.markdown_postprocess import _clean_math_and_spacing
+    from arxiv2md_beta.output.markdown.postprocess import _clean_math_and_spacing
 
     src = "p $q $ r $ s $ end"
     assert _clean_math_and_spacing(src) == src

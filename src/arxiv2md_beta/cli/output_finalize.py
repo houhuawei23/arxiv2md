@@ -1,7 +1,7 @@
 """CLI-facing finalization: result JSON line, summary and performance printing.
 
 The business half (quality gate, naming, writes, PDF download, manifest)
-lives in :mod:`arxiv2md_beta.ingestion.persist` — this module only talks to
+lives in :mod:`arxiv2md_beta.ingestion.finalize.persist` — this module only talks to
 the user and to the parent process.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from arxiv2md_beta.ingestion.persist import persist_ingestion_output
+from arxiv2md_beta.ingestion.finalize.persist import persist_ingestion_output
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 from arxiv2md_beta.utils.logging_config import get_logger

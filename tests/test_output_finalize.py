@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from arxiv2md_beta.cli.output_finalize import emit_result_json_line
-from arxiv2md_beta.ingestion.persist import (
+from arxiv2md_beta.ingestion.finalize.persist import (
     format_output,
     resolve_paper_output_dir,
     write_split_markdown_sidecars,
@@ -137,7 +137,7 @@ async def test_finalize_convert_output_writes_md(tmp_path: Path) -> None:
         emit_graph_csv=False,
     )
     with patch(
-        "arxiv2md_beta.ingestion.persist.fetch_arxiv_pdf",
+        "arxiv2md_beta.ingestion.finalize.persist.fetch_arxiv_pdf",
         new=AsyncMock(return_value=None),
     ):
         out = await finalize_convert_output(
@@ -158,7 +158,7 @@ def test_save_paper_metadata_failure_logs_exactly_once(tmp_path, caplog):
     """paper.yml save failure warns once (inside save_paper_metadata), not per wrapper."""
     import loguru
 
-    from arxiv2md_beta.output.metadata import save_paper_metadata
+    from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 
     records: list[loguru.Record] = []
 
@@ -169,11 +169,11 @@ def test_save_paper_metadata_failure_logs_exactly_once(tmp_path, caplog):
     try:
         with (
             patch(
-                "arxiv2md_beta.output.metadata._metadata_to_paper_yml",
+                "arxiv2md_beta.output.metadata.paper_yml._metadata_to_paper_yml",
                 return_value={"title": "T"},
             ),
             patch(
-                "arxiv2md_beta.output.metadata.write_paper_yml_file",
+                "arxiv2md_beta.output.metadata.paper_yml.write_paper_yml_file",
                 side_effect=OSError("disk full"),
             ),
         ):
@@ -229,7 +229,7 @@ async def test_pdf_only_bypasses_stub_gate_and_downloads_pdf(tmp_path: Path) -> 
         return output_path
 
     with patch(
-        "arxiv2md_beta.ingestion.persist.fetch_arxiv_pdf",
+        "arxiv2md_beta.ingestion.finalize.persist.fetch_arxiv_pdf",
         new=AsyncMock(side_effect=fake_pdf),
     ):
         out = await finalize_convert_output(
@@ -278,7 +278,7 @@ async def test_pdf_only_records_no_pdf_path_when_download_fails(tmp_path: Path) 
         emit_graph_csv=False,
     )
     with patch(
-        "arxiv2md_beta.ingestion.persist.fetch_arxiv_pdf",
+        "arxiv2md_beta.ingestion.finalize.persist.fetch_arxiv_pdf",
         new=AsyncMock(side_effect=NetworkError("network down", status_code=503)),
     ):
         out = await finalize_convert_output(
@@ -305,7 +305,7 @@ async def test_pdf_fallback_output_swallows_failed_pdf_download(tmp_path: Path) 
     caller, and the manifest + directory are still written.
     """
     from arxiv2md_beta.exceptions import NetworkError
-    from arxiv2md_beta.ingestion.persist import pdf_fallback_output
+    from arxiv2md_beta.ingestion.finalize.persist import pdf_fallback_output
     from arxiv2md_beta.output.manifest import read_paper_manifest
     from arxiv2md_beta.params import ConvertParams
     from arxiv2md_beta.schemas.query import ArxivQuery
@@ -333,7 +333,7 @@ async def test_pdf_fallback_output_swallows_failed_pdf_download(tmp_path: Path) 
         include_tree=False,
     )
     with patch(
-        "arxiv2md_beta.ingestion.persist.fetch_arxiv_pdf",
+        "arxiv2md_beta.ingestion.finalize.persist.fetch_arxiv_pdf",
         new=AsyncMock(side_effect=NetworkError("network down", status_code=503)),
     ):
         paper_output_dir = await pdf_fallback_output(query=query, params=params)

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
+
+# Surname / key-token helpers are shared with the Atom-feed BibTeX generator
+# in ``network/arxiv_api.py``; they live in utils.text so network does not
+# depend on the citations package.
+from arxiv2md_beta.utils.text import clean_citation_key_token, extract_citation_surname
 
 if TYPE_CHECKING:
     from arxiv2md_beta.citations.models import CitationEntry
@@ -155,30 +159,6 @@ def format_bibtex_database(entries: list[CitationEntry]) -> str:
         parts.append("")
 
     return "\n".join(parts)
-
-
-def extract_citation_surname(author: str) -> str:
-    """Extract the surname from ``"First Last"`` or ``"Last, First"``.
-
-    Shared by :func:`generate_citation_key` and the Atom-feed BibTeX
-    generator in ``network/arxiv_api.py`` so the two cannot drift. Returns
-    ``""`` (never raises) when nothing usable is present.
-    """
-    if "," in author:
-        return author.split(",")[0].strip()
-    parts = author.split()
-    return parts[-1] if parts else ""
-
-
-def clean_citation_key_token(token: str) -> str:
-    r"""Unicode-aware BibTeX key token cleanup (``re.sub(r"[^\w]", "", …)``).
-
-    Deliberately ``[^\w]``, not the old ``[^a-zA-Z]``: the ASCII-only
-    pattern stripped "Müller" to ``""`` and collapsed keys to
-    ``{year}{yymm}``, which collides across papers (audit5 G4-5), and it
-    also broke CJK names (audit5 R-14).
-    """
-    return re.sub(r"[^\w]", "", token)
 
 
 def generate_citation_key(

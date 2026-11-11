@@ -9,6 +9,8 @@ sometimes as private names, dragging a latex→network dependency along.
 
 from __future__ import annotations
 
+import re
+
 
 def _norm_name(s: str) -> str:
     """Lowercase, dot-free, whitespace-normalized form of a personal name."""
@@ -165,3 +167,27 @@ def group_after_group(text: str, open_brace_idx: int) -> tuple[int, int] | None:
     if close is None:
         return None
     return macro_brace_group(text, close + 1)
+
+
+def extract_citation_surname(author: str) -> str:
+    """Extract the surname from ``"First Last"`` or ``"Last, First"``.
+
+    Shared by :func:`arxiv2md_beta.citations.formatter.generate_citation_key`
+    and the Atom-feed BibTeX generator in ``network/arxiv_api.py`` so the two
+    cannot drift. Returns ``""`` (never raises) when nothing usable is present.
+    """
+    if "," in author:
+        return author.split(",")[0].strip()
+    parts = author.split()
+    return parts[-1] if parts else ""
+
+
+def clean_citation_key_token(token: str) -> str:
+    r"""Unicode-aware BibTeX key token cleanup (``re.sub(r"[^\w]", "", …)``).
+
+    Deliberately ``[^\w]``, not the old ``[^a-zA-Z]``: the ASCII-only
+    pattern stripped "Müller" to ``""`` and collapsed keys to
+    ``{year}{yymm}``, which collides across papers (audit5 G4-5), and it
+    also broke CJK names (audit5 R-14).
+    """
+    return re.sub(r"[^\w]", "", token)

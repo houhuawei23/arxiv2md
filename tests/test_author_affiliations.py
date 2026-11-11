@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from arxiv2md_beta.latex.author_affiliations import (
+from arxiv2md_beta.sources.latex.author_affiliations import (
     merge_tex_affiliations_into_metadata,
     parse_author_affiliations_from_tex,
 )
-from arxiv2md_beta.latex.tex_source import TexSourceInfo
+from arxiv2md_beta.sources.latex.tex_source import TexSourceInfo
 
 
 def test_parse_icml_icmlauthor_icmlaffiliation() -> None:

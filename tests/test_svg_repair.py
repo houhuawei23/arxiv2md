@@ -7,7 +7,7 @@ shapes. Detection and substitution live in ``html.svg_repair``.
 
 from __future__ import annotations
 
-from arxiv2md_beta.html.svg_repair import (
+from arxiv2md_beta.sources.html.svg_repair import (
     labelless_picture_svg_spans,
     substitute_svgs_from_ar5iv,
 )

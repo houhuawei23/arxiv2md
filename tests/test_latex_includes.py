@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from arxiv2md_beta.latex.includes import _fix_orphan_ends, resolve_latex_includes
+from arxiv2md_beta.sources.latex.includes import _fix_orphan_ends, resolve_latex_includes
 
 
 def _write(tmp_path: Path, name: str, content: str) -> Path:

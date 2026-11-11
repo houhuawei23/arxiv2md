@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from arxiv2md_beta.cli.runner.paper_yml import run_paper_yml_flow
-from arxiv2md_beta.output.metadata import (
+from arxiv2md_beta.output.metadata.paper_yml import (
     _metadata_to_paper_yml,
     load_paper_yml,
     merge_paper_yml_preserve_user_fields,
@@ -92,7 +92,7 @@ class TestConvertPathPreservesUserFields:
     """
 
     def test_reconvert_preserves_user_edits(self, tmp_path: Path) -> None:
-        from arxiv2md_beta.output.metadata import save_paper_metadata
+        from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 
         target = tmp_path / "paper.yml"
         save_paper_metadata(
@@ -134,7 +134,7 @@ class TestConvertPathPreservesUserFields:
         assert merged["bibtex"] == "@article{hand, title={Hand}}"
 
     def test_unreadable_existing_file_degrades_to_overwrite(self, tmp_path: Path) -> None:
-        from arxiv2md_beta.output.metadata import save_paper_metadata
+        from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 
         target = tmp_path / "paper.yml"
         target.write_text("{ not: valid: yaml: [", encoding="utf-8")
@@ -146,7 +146,7 @@ class TestConvertPathPreservesUserFields:
         assert paper["title"] == "Fresh"
 
     def test_fresh_directory_writes_normally(self, tmp_path: Path) -> None:
-        from arxiv2md_beta.output.metadata import save_paper_metadata
+        from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 
         save_paper_metadata({"arxiv_id": "2501.00000", "title": "First Run"}, tmp_path)
         paper = load_paper_yml(tmp_path / "paper.yml")["paper"]

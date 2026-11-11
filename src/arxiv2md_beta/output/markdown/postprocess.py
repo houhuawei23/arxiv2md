@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from arxiv2md_beta.output.markdown_utils import (
+from arxiv2md_beta.output.markdown.utils import (
     format_markdown_output,
     protect_fenced_code,
     restore_protected_code,

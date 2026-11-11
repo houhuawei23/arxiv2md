@@ -6,6 +6,6 @@ all HTML→Markdown conversion now goes through the IR pipeline
 ir/transforms/section_filter.py.
 """
 
-from arxiv2md_beta.html.parser import parse_arxiv_html
+from arxiv2md_beta.sources.html.parser import parse_arxiv_html
 
 __all__ = ["parse_arxiv_html"]

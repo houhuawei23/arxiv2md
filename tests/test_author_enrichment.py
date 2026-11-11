@@ -13,7 +13,7 @@ from arxiv2md_beta.network.author_enrichment import (
     clean_affiliation,
     dedupe_affiliation_strings,
 )
-from arxiv2md_beta.output.metadata import _metadata_to_paper_yml
+from arxiv2md_beta.output.metadata.paper_yml import _metadata_to_paper_yml
 
 
 def test_dedupe_affiliation_strings_drops_substrings() -> None:

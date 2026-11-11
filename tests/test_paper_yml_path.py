@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from arxiv2md_beta.output.metadata import (
+from arxiv2md_beta.output.metadata.paper_yml import (
     arxiv_id_from_paper_yml_dict,
     load_paper_yml,
     merge_paper_yml_preserve_user_fields,
 )
-from arxiv2md_beta.output.paper_yml_path import resolve_paper_yml_output_path
+from arxiv2md_beta.output.metadata.paper_yml_path import resolve_paper_yml_output_path
 
 
 def test_resolve_new_file(tmp_path: Path) -> None:

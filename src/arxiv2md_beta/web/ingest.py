@@ -2,7 +2,7 @@
 
 Zhihu column articles (``zhuanlan.zhihu.com``) share this module via a
 dedicated extractor (see :func:`_extract_zhihu`) and a browser-rendered
-fetch path (:mod:`arxiv2md_beta.ingestion.browser`).
+fetch path (:mod:`arxiv2md_beta.web.browser`).
 
 Blog-style output contract (unlike the paper-oriented ingestion paths, this
 family intentionally does **not** run the paper persist tail — no paper.yml,
@@ -30,7 +30,6 @@ import yaml
 from bs4 import BeautifulSoup, Tag
 
 from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError
-from arxiv2md_beta.ingestion._constants import CHROME_USER_AGENT
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
 from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
@@ -42,6 +41,7 @@ from arxiv2md_beta.query.web_urls import (
     slugify_web_title,
 )
 from arxiv2md_beta.utils.logging_config import get_logger
+from arxiv2md_beta.web.constants import CHROME_USER_AGENT
 
 logger = get_logger()
 
@@ -141,7 +141,7 @@ async def _fetch_zhihu_page(query: WebQuery) -> str:
         return resp.text
 
     logger.info("[web] Zhihu challenge hit (HTTP {}); rendering in headless browser", resp.status_code)
-    from arxiv2md_beta.ingestion.browser import render_page
+    from arxiv2md_beta.web.browser import render_page
 
     return await asyncio.to_thread(render_page, query.url)
 

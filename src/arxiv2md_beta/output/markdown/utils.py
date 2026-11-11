@@ -141,7 +141,7 @@ def create_sections_tree(sections: list[Any], indent: int = 0) -> str:
 
 # ── Display-math simplification ──────────────────────────────────────────────
 # The ``$$``-block simplification (raisebox unwrapping, inner ``$`` removal)
-# moved to ``markdown_postprocess._simplify_display_math`` so the display-math
+# moved to ``output.markdown.postprocess._simplify_display_math`` so the display-math
 # rewrite happens in the single math pass instead of being split across
 # ``format_markdown_output`` and ``clean_markdown_output``.
 
@@ -216,7 +216,7 @@ def format_markdown_output(markdown: str) -> str:
     - Collapse duplicate bullet markers (e.g. ``- • item`` → ``- item``).
 
     Display-math simplification (``$$...$$``) lives in the single math pass
-    (:func:`markdown_postprocess._clean_math_and_spacing`), which runs after
+    (:func:`output.markdown.postprocess._clean_math_and_spacing`), which runs after
     this one in :func:`finalize_markdown`.
 
     Fenced code blocks are lifted out first: none of the rules may rewrite

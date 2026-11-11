@@ -12,7 +12,7 @@ actionable install hint when missing.
 from __future__ import annotations
 
 from arxiv2md_beta.exceptions import NetworkError
-from arxiv2md_beta.ingestion._constants import CHROME_USER_AGENT
+from arxiv2md_beta.web.constants import CHROME_USER_AGENT
 
 # The challenge page reloads itself after computing __zse_ck; waiting for the
 # article shell (title or body container) doubles as "reload finished" — the

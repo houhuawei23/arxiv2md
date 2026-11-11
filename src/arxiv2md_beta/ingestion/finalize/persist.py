@@ -24,7 +24,7 @@ from arxiv2md_beta.output.layout import (
     determine_output_dir,
 )
 from arxiv2md_beta.output.manifest import build_paper_manifest, write_paper_manifest
-from arxiv2md_beta.output.markdown_utils import count_tokens
+from arxiv2md_beta.output.markdown.utils import count_tokens
 from arxiv2md_beta.output.quality_gate import ensure_not_stub, is_stub
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult

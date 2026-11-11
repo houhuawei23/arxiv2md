@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from bs4 import BeautifulSoup
 
-from arxiv2md_beta.html.parser import _extract_title, parse_arxiv_html
+from arxiv2md_beta.sources.html.parser import _extract_title, parse_arxiv_html
 
 _THANKS_TITLE_HTML = """
 <article class="ltx_document">

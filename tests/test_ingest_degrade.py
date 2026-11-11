@@ -11,8 +11,8 @@ import pytest
 import arxiv2md_beta.ingestion.orchestrator as orch_module
 from arxiv2md_beta.exceptions import NetworkError
 from arxiv2md_beta.ingestion.orchestrator import IngestionOrchestrator
-from arxiv2md_beta.latex.tex_source import TexSourceNotFoundError
 from arxiv2md_beta.params import ConvertParams
+from arxiv2md_beta.sources.latex.tex_source import TexSourceNotFoundError
 
 
 def _params(tmp_path, *, no_images: bool = False) -> ConvertParams:

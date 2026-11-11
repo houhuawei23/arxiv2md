@@ -9,8 +9,8 @@ from datetime import datetime
 from difflib import SequenceMatcher
 
 from arxiv2md_beta.contracts import ParsedArxivHtml, SectionNode
-from arxiv2md_beta.html.authors import _extract_authors_with_affiliations
-from arxiv2md_beta.html.degraded import (
+from arxiv2md_beta.sources.html.authors import _extract_authors_with_affiliations
+from arxiv2md_beta.sources.html.degraded import (
     _extract_degraded_title,
     _find_degraded_abstract_para,
     _find_document_root,

@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any, cast
 
 from arxiv2md_beta.exceptions import ParseError
-from arxiv2md_beta.latex.tex_source import TexSourceNotFoundError, fetch_and_extract_tex_source
 from arxiv2md_beta.network.arxiv_api import author_display_names_from_metadata, fetch_arxiv_metadata
-from arxiv2md_beta.output.metadata_tex import merge_tex_affiliations_if_configured
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.sources.latex.enrichment import merge_tex_affiliations_if_configured
+from arxiv2md_beta.sources.latex.tex_source import TexSourceNotFoundError, fetch_and_extract_tex_source
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.utils.timing import async_timed_operation
 
@@ -77,7 +77,7 @@ async def ingest_paper(
         display_author_names = author_display_names_from_metadata(api_metadata)
         abstract_text = cast("str | None", api_metadata.get("summary"))
 
-        from arxiv2md_beta.ingestion._builders import build_latex_from_tex_source
+        from arxiv2md_beta.ingestion.build.builders import build_latex_from_tex_source
 
         doc = await build_latex_from_tex_source(
             tex_source_info,
@@ -93,7 +93,7 @@ async def ingest_paper(
         )
 
         # Shared finalize tail: split Markdown emission + paper.yml + structured export.
-        from arxiv2md_beta.ingestion.ir_finalize import FinalizeContext, finalize_ingestion_output
+        from arxiv2md_beta.ingestion.finalize.finalize import FinalizeContext, finalize_ingestion_output
 
         merge_tex_affiliations_if_configured(api_metadata, tex_source_info)
         # Last: promote OpenAlex-profile affiliations only for authors the

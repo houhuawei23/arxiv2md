@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from arxiv2md_beta.ingestion.ir_finalize import emit_split_markdown
+from arxiv2md_beta.ingestion.finalize.finalize import emit_split_markdown
 from arxiv2md_beta.ir import ParagraphIR, SectionIR, TextIR
 from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
 
@@ -75,7 +75,7 @@ class TestRefAnchorSpacing:
     """
 
     def test_anchor_has_blank_line_after(self):
-        from arxiv2md_beta.ingestion.ir_finalize import _number_reference_entries
+        from arxiv2md_beta.ingestion.finalize.finalize import _number_reference_entries
 
         md = "## References\n\n- First entry\n- Second entry\n"
         out = _number_reference_entries(md, include_anchors=True)
@@ -84,7 +84,7 @@ class TestRefAnchorSpacing:
         assert lines[anchor_idx + 1] == "", "anchor glued to the list entry"
 
     def test_anchor_blank_line_before_when_glued(self):
-        from arxiv2md_beta.ingestion.ir_finalize import _number_reference_entries
+        from arxiv2md_beta.ingestion.finalize.finalize import _number_reference_entries
 
         md = "## References\n- First entry\n"
         out = _number_reference_entries(md, include_anchors=True)
@@ -93,7 +93,7 @@ class TestRefAnchorSpacing:
         assert lines[anchor_idx - 1] == "", "anchor glued to the heading line"
 
     def test_no_anchor_mode_untouched(self):
-        from arxiv2md_beta.ingestion.ir_finalize import _number_reference_entries
+        from arxiv2md_beta.ingestion.finalize.finalize import _number_reference_entries
 
         md = "- First entry\n- Second entry\n"
         out = _number_reference_entries(md, include_anchors=False)
@@ -125,14 +125,14 @@ class TestNormalizeAbstractShared:
         )
 
     def test_excluded_abstract_is_dropped(self):
-        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ingestion.finalize.finalize import normalize_abstract
 
         doc = self._doc()
         normalize_abstract(doc, section_filter_mode="include", selected_sections=["Introduction"])
         assert doc.abstract == []
 
     def test_duplicate_abstract_section_dropped_when_abstract_present(self):
-        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ingestion.finalize.finalize import normalize_abstract
 
         doc = self._doc()
         # No section filter at all: the abstract is included via doc.abstract,
@@ -142,7 +142,7 @@ class TestNormalizeAbstractShared:
         assert titles == ["Introduction"], "duplicate Abstract section must not double-emit"
 
     def test_abstract_only_section_kept_when_no_abstract_content(self):
-        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ingestion.finalize.finalize import normalize_abstract
         from arxiv2md_beta.ir import SectionIR
         from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
         from arxiv2md_beta.ir.inlines import TextIR
@@ -156,7 +156,7 @@ class TestNormalizeAbstractShared:
         assert [s.title for s in doc.sections] == ["Abstract"], "section holding the only abstract must stay"
 
     def test_heading_strip_runs(self):
-        from arxiv2md_beta.ingestion.ir_finalize import normalize_abstract
+        from arxiv2md_beta.ingestion.finalize.finalize import normalize_abstract
         from arxiv2md_beta.ir.blocks import HeadingIR
         from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
         from arxiv2md_beta.ir.inlines import TextIR

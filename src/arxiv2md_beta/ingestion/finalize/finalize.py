@@ -24,8 +24,8 @@ from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
 from arxiv2md_beta.ir.inlines import ImageRefIR
 from arxiv2md_beta.ir.transforms.section_filter import split_ir_sections
 from arxiv2md_beta.ir.visitor import iter_block_descendants, iter_inline_lists
-from arxiv2md_beta.output.markdown_postprocess import finalize_markdown
-from arxiv2md_beta.output.markdown_utils import (
+from arxiv2md_beta.output.markdown.postprocess import finalize_markdown
+from arxiv2md_beta.output.markdown.utils import (
     count_sections,
     create_sections_tree,
     format_token_count,
@@ -454,8 +454,8 @@ def finalize_ingestion_output(
         try:
             from loguru import logger
 
-            from arxiv2md_beta.output.front_matter import build_front_matter
-            from arxiv2md_beta.output.metadata import _metadata_to_paper_yml
+            from arxiv2md_beta.output.markdown.front_matter import build_front_matter
+            from arxiv2md_beta.output.metadata.paper_yml import _metadata_to_paper_yml
 
             paper_dict = _metadata_to_paper_yml(ctx.paper_yml_data).get("paper") or {}
             if paper_dict:
@@ -474,7 +474,7 @@ def finalize_ingestion_output(
 
     # save_paper_metadata is best-effort and swallows+warns internally
     # (output/metadata.py) — no wrapper needed here.
-    from arxiv2md_beta.output.metadata import save_paper_metadata
+    from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 
     save_paper_metadata(ctx.paper_yml_data, ctx.paper_output_dir)
 

@@ -91,7 +91,7 @@ def html_doc() -> DocumentIR:
 @pytest.fixture(scope="module")
 def latex_doc() -> DocumentIR:
     pytest.importorskip("pypandoc")
-    from arxiv2md_beta.latex.includes import resolve_latex_includes
+    from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
     tex = resolve_latex_includes(FIXTURES / "sample_paper.tex", FIXTURES)
     doc = LaTeXBuilder(image_resolver=ImageResolver()).build(tex, arxiv_id="sample", title="A Sample Paper")

@@ -504,11 +504,11 @@ def _find_main_tex_file(extracted_dir: Path) -> Path | None:
 def _expand_tex_includes(tex_file: Path, base_dir: Path) -> str:
     r"""Expand ``\\input`` / ``\\include`` in *tex_file* (image/affiliation path).
 
-    Delegates to the single resolver in :mod:`arxiv2md_beta.latex.includes`
+    Delegates to the single resolver in :mod:`arxiv2md_beta.sources.latex.includes`
     with the pandoc-only passes disabled — the old second implementation with
     its own recursion is gone (audit5 X2 unification).
     """
-    from arxiv2md_beta.latex.includes import resolve_latex_includes
+    from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
     return resolve_latex_includes(
         tex_file,

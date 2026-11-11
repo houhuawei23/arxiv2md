@@ -1,6 +1,6 @@
 """HTML builder: convert arXiv HTML to :class:`DocumentIR`.
 
-Reuses the existing :mod:`arxiv2md_beta.html.parser` for metadata and section
+Reuses the existing :mod:`arxiv2md_beta.sources.html.parser` for metadata and section
 extraction, and converts HTML elements to IR nodes via BeautifulSoup traversal.
 """
 
@@ -14,7 +14,6 @@ from typing import Any, cast
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 from arxiv2md_beta.contracts import ParsedArxivHtml
-from arxiv2md_beta.html.parser import parse_arxiv_html
 from arxiv2md_beta.ir.assets import SvgAsset
 from arxiv2md_beta.ir.blocks import (
     AlgorithmIR,
@@ -79,6 +78,7 @@ from arxiv2md_beta.ir.inlines import (
     TextIR,
 )
 from arxiv2md_beta.ir.resolvers import ImageResolver
+from arxiv2md_beta.sources.html.parser import parse_arxiv_html
 from arxiv2md_beta.utils.html_attrs import attr_optional, attr_str
 from arxiv2md_beta.utils.html_attrs import classes as css_classes
 

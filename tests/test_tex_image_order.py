@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from arxiv2md_beta.latex.tex_source import (
+from arxiv2md_beta.sources.latex.tex_source import (
     _parse_images_from_tex,
     _strip_affiliation_blocks_for_image_extraction,
     _strip_title_blocks_for_image_extraction,

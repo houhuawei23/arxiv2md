@@ -319,23 +319,25 @@ doc2 = DocumentIR.model_validate_json(json_str)
 ```
 arxiv2md-beta/
 ├── src/arxiv2md_beta/
-│   ├── cli/            # Typer CLI（app、options、runner/、search_cmd、config_cmd）
-│   ├── ingestion/      # 入口编排（orchestrator、latex、local、local_html、web、_builders、ir_finalize、persist）
+│   ├── cli/            # 入口层：Typer CLI（app、options、runner/、search_cmd、config_cmd）
+│   ├── network/        # 取源层：HTTP 客户端、统一重试、下载原语、arXiv/Crossref/OpenAlex API
+│   ├── sources/        # ★ 源适配层：html/（ar5iv 解析）、latex/（TeX 工程 + 机构富化）
 │   ├── ir/             # ★ IR 三层：builders/ → transforms/ → emitters/ + 数据模型 + visitor + resolvers
-│   ├── html/           # arXiv HTML 源级解析（parser、authors、degraded、svg_repair）
-│   ├── latex/          # TeX 源（includes、tex_source、author_affiliations）
-│   ├── network/        # HTTP 客户端、统一重试、下载原语、arXiv/Crossref/OpenAlex API
-│   ├── output/         # 布局命名、后处理、paper.yml、front matter、manifest、质量门
+│   ├── ingestion/      # ★ 论文编排：orchestrator、latex、local、local_html + build/ + finalize/
+│   ├── web/            # ★ Web 文章旁路：微信/知乎/通用博客抽取（ingest、browser、constants）
+│   ├── output/         # ★ 输出层：layout、manifest、quality_gate + markdown/ + metadata/
 │   ├── images/         # 图片下载与处理（processor、extract）
 │   ├── citations/      # bibtex 子命令旁路（models、resolver、formatter、html_parser）
 │   ├── query/          # 输入解析（arXiv ID/URL/本地路径/Web URL 判别）
 │   ├── schemas/        # 数据模型与 JSON Schema（SCHEMA_VERSION="2.0"）
 │   ├── settings/       # Pydantic 配置加载（loader、schema）
-│   └── utils/          # 日志、进度、文本处理、原子写等辅助
+│   └── utils/          # 日志、进度、文本处理、原子写等基础工具
 ├── tests/              # 测试套件（含 IR 单测与黄金快照回归）
 ├── docs/               # architecture / metadata / OPERATIONS
 └── pyproject.toml      # uv_build；版本单源
 ```
+
+包间依赖沿数据流单向（无环）：`cli → ingestion/web → {network → sources → ir → output}`。
 
 ## 测试
 

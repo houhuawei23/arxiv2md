@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from arxiv2md_beta.output.metadata import write_paper_yml_file
+from arxiv2md_beta.output.metadata.paper_yml import write_paper_yml_file
 
 
 def _meta(arxiv_id: str = "2401.00001", title: str = "T") -> dict:

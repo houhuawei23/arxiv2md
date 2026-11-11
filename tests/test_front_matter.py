@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import yaml
 
-from arxiv2md_beta.ingestion.persist import format_output
-from arxiv2md_beta.output.front_matter import build_front_matter
-from arxiv2md_beta.output.metadata import _metadata_to_paper_yml
+from arxiv2md_beta.ingestion.finalize.persist import format_output
+from arxiv2md_beta.output.markdown.front_matter import build_front_matter
+from arxiv2md_beta.output.metadata.paper_yml import _metadata_to_paper_yml
 
 PAPER = _metadata_to_paper_yml(
     {

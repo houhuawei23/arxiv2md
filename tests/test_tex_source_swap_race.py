@@ -12,8 +12,8 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import arxiv2md_beta.latex.tex_source as tex_source
-from arxiv2md_beta.latex.tex_source import extract_local_archive
+import arxiv2md_beta.sources.latex.tex_source as tex_source
+from arxiv2md_beta.sources.latex.tex_source import extract_local_archive
 
 
 def _make_zip(archive: Path) -> None:

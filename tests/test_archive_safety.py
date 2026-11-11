@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.latex.tex_source import ArchiveExtractionError, _extract_tar_archive, _extract_zip_archive
+from arxiv2md_beta.sources.latex.tex_source import ArchiveExtractionError, _extract_tar_archive, _extract_zip_archive
 
 
 def test_zip_rejects_parent_traversal(tmp_path: Path) -> None:

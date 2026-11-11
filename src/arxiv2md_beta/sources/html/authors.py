@@ -18,12 +18,12 @@ import copy
 import re
 
 from arxiv2md_beta.contracts import ParsedAuthor
-from arxiv2md_beta.html.degraded import (
+from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.sources.html.degraded import (
     _find_degraded_title_para,
     _find_document_root,
     _is_bold_only_para,
 )
-from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.html_attrs import classes as css_classes
 from arxiv2md_beta.utils.text import dedupe_strings
 

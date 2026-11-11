@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from arxiv2md_beta.exceptions import EmptyContentError
-from arxiv2md_beta.output.markdown_utils import count_tokens, format_token_count
+from arxiv2md_beta.output.markdown.utils import count_tokens, format_token_count
 from arxiv2md_beta.output.quality_gate import ensure_not_stub
 
 

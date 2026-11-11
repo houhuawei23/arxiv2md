@@ -27,13 +27,13 @@ async def ingest_local_html(
     base_output_dir: Path,
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process a local HTML file and convert to Markdown via the IR pipeline."""
-    from arxiv2md_beta.ingestion._builders import build_local_html_document
+    from arxiv2md_beta.ingestion.build.builders import build_local_html_document
 
     source = params.source or query.source
 
     # Read HTML content and parse off the event loop (BS4 parse is CPU-bound).
     try:
-        from arxiv2md_beta.html.parser import parse_arxiv_html
+        from arxiv2md_beta.sources.html.parser import parse_arxiv_html
 
         parsed = await asyncio.to_thread(
             lambda: parse_arxiv_html(query.html_path.read_text(encoding="utf-8", errors="ignore"))
@@ -76,7 +76,7 @@ async def ingest_local_html(
     )
 
     # Shared finalize tail: split Markdown emission + paper.yml + structured export.
-    from arxiv2md_beta.ingestion.ir_finalize import FinalizeContext, finalize_ingestion_output
+    from arxiv2md_beta.ingestion.finalize.finalize import FinalizeContext, finalize_ingestion_output
 
     return await asyncio.to_thread(
         finalize_ingestion_output,

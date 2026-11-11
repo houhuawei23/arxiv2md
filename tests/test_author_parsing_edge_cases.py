@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from bs4 import BeautifulSoup
 
-from arxiv2md_beta.html.authors import _extract_authors_with_affiliations
-from arxiv2md_beta.latex.author_affiliations import parse_author_affiliations_from_tex
+from arxiv2md_beta.sources.html.authors import _extract_authors_with_affiliations
+from arxiv2md_beta.sources.latex.author_affiliations import parse_author_affiliations_from_tex
 
 # Minimal reproduction of the 2609.36054 author block: all 22 authors in one
 # personname; everything after the first author is nested in <span id="id1">.

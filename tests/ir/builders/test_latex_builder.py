@@ -580,7 +580,7 @@ class TestBblBibliographyResolution:
     r"""``\bibliography{X}`` must inline the arXiv-shipped ``.bbl``."""
 
     def test_bbl_inlined_and_preamble_stripped(self, tmp_path):
-        from arxiv2md_beta.latex.includes import resolve_latex_includes
+        from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
         (tmp_path / "main.tex").write_text(
             "\\documentclass{article}\n\\begin{document}\n"
@@ -607,14 +607,14 @@ class TestBblBibliographyResolution:
         assert "72" not in resolved.replace("thebibliography", "")
 
     def test_missing_bbl_replaced_with_empty(self, tmp_path):
-        from arxiv2md_beta.latex.includes import resolve_latex_includes
+        from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
         (tmp_path / "main.tex").write_text("\\begin{document}x\\bibliography{nope}\\end{document}\n")
         resolved = resolve_latex_includes(tmp_path / "main.tex", tmp_path)
         assert r"\bibliography" not in resolved
 
     def test_cites_render_as_numbers_with_bbl(self, tmp_path):
-        from arxiv2md_beta.latex.includes import resolve_latex_includes
+        from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
         tex = (
             "\\documentclass{article}\n\\begin{document}\n"

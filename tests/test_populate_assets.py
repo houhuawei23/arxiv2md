@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def test_populate_assets_records_stem_and_index(tmp_path: Path) -> None:
-    from arxiv2md_beta.ingestion._builders import populate_assets
+    from arxiv2md_beta.ingestion.build.builders import populate_assets
     from arxiv2md_beta.ir.document import DocumentIR, PaperMetadata
     from arxiv2md_beta.ir.resolvers import ImageResolver
 
@@ -36,7 +36,7 @@ def test_populate_assets_records_stem_and_index(tmp_path: Path) -> None:
 
 def test_build_latex_document_populates_assets(tmp_path: Path) -> None:
     """LaTeX path: ``paper.assets.json`` must see the raster figure too."""
-    from arxiv2md_beta.ingestion._builders import build_latex_document
+    from arxiv2md_beta.ingestion.build.builders import build_latex_document
 
     images_dir = tmp_path / "images"
     images_dir.mkdir()

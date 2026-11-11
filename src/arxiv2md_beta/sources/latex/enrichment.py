@@ -13,11 +13,11 @@ from loguru import logger
 
 from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import Arxiv2mdError, NetworkError
-from arxiv2md_beta.latex.tex_source import (
+from arxiv2md_beta.settings import get_settings
+from arxiv2md_beta.sources.latex.tex_source import (
     TexSourceNotFoundError,
     fetch_and_extract_tex_source,
 )
-from arxiv2md_beta.settings import get_settings
 
 
 def merge_tex_affiliations_if_configured(
@@ -39,7 +39,7 @@ def merge_tex_affiliations_if_configured(
     if tex_source_info is None:
         return 0
     try:
-        from arxiv2md_beta.latex.author_affiliations import merge_tex_affiliations_into_metadata
+        from arxiv2md_beta.sources.latex.author_affiliations import merge_tex_affiliations_into_metadata
 
         return merge_tex_affiliations_into_metadata(metadata, tex_source_info)
     except (RuntimeError, ValueError, OSError) as e:
@@ -88,7 +88,7 @@ async def fetch_and_merge_tex_affiliations_for_metadata(
         logger.warning(f"TeX fetch for affiliations failed: {e}")
         return 0
     try:
-        from arxiv2md_beta.latex.author_affiliations import merge_tex_affiliations_into_metadata
+        from arxiv2md_beta.sources.latex.author_affiliations import merge_tex_affiliations_into_metadata
 
         return merge_tex_affiliations_into_metadata(metadata, tex)
     except (RuntimeError, ValueError, OSError) as e:

@@ -150,9 +150,9 @@ async def test_latex_ir_migration_flow_on_fixture(tmp_path):
     )
     from arxiv2md_beta.ir.emitters.json_emitter import JsonEmitter
     from arxiv2md_beta.ir.resolvers import ImageResolver
-    from arxiv2md_beta.latex.includes import resolve_latex_includes
-    from arxiv2md_beta.output.markdown_utils import format_markdown_output
+    from arxiv2md_beta.output.markdown.utils import format_markdown_output
     from arxiv2md_beta.settings import get_settings
+    from arxiv2md_beta.sources.latex.includes import resolve_latex_includes
 
     tex_path = Path(__file__).resolve().parent / "fixtures" / "sample_paper.tex"
     main_tex = tex_path
@@ -213,7 +213,7 @@ class TestPdfFallback:
         )
 
         async def raise_tex_error(*args, **kwargs):
-            from arxiv2md_beta.latex.tex_source import TexSourceNotFoundError
+            from arxiv2md_beta.sources.latex.tex_source import TexSourceNotFoundError
 
             raise TexSourceNotFoundError("Invalid tar file: invalid header")
 

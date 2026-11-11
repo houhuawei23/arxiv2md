@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.html.authors import _extract_authors_with_affiliations
-from arxiv2md_beta.html.degraded import _find_document_root
-from arxiv2md_beta.html.parser import _extract_sections, _extract_title
 from arxiv2md_beta.ir.builders.html import HTMLBuilder
+from arxiv2md_beta.sources.html.authors import _extract_authors_with_affiliations
+from arxiv2md_beta.sources.html.degraded import _find_document_root
+from arxiv2md_beta.sources.html.parser import _extract_sections, _extract_title
 
 # Optional LaTeX-pipeline dependency: only TestLaTeXPipeline needs it. The
 # old module-level importorskip silently skipped the pure-HTML real-paper
@@ -251,7 +251,7 @@ def _get_tex_source_sync(arxiv_id: str):
     """Fetch TeX source synchronously (uses arxiv2md-beta cache)."""
     import asyncio
 
-    from arxiv2md_beta.latex.tex_source import (
+    from arxiv2md_beta.sources.latex.tex_source import (
         fetch_and_extract_tex_source,
     )
 
@@ -285,7 +285,7 @@ class TestLaTeXPipeline:
     @pytest.fixture(scope="class")
     def doc(self, tex_source):
         from arxiv2md_beta.ir.builders.latex import LaTeXBuilder
-        from arxiv2md_beta.latex.tex_source import expand_tex_source_for_parsing
+        from arxiv2md_beta.sources.latex.tex_source import expand_tex_source_for_parsing
 
         expanded = expand_tex_source_for_parsing(tex_source)
         builder = LaTeXBuilder()

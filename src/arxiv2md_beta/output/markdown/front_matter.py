@@ -3,7 +3,7 @@
 Builds the ``--- … ---`` block that replaces the legacy human-readable
 ``# Title: …`` / ``- ArXiv: …`` bullet header at the top of the written
 Markdown file. The data comes from the same ``paper.yml`` dict the write
-layer serializes (:func:`arxiv2md_beta.output.metadata._metadata_to_paper_yml`),
+layer serializes (:func:`arxiv2md_beta.output.metadata.paper_yml._metadata_to_paper_yml`),
 so the file header and ``paper.yml`` can never drift.
 
 The layout mirrors the paper-library format
@@ -28,7 +28,7 @@ def build_front_matter(paper: dict, *, sections: int, today: str | None = None) 
     ----------
     paper
         The ``paper`` object of a schema-v2 paper.yml (from
-        :func:`arxiv2md_beta.output.metadata._metadata_to_paper_yml`).
+        :func:`arxiv2md_beta.output.metadata.paper_yml._metadata_to_paper_yml`).
     sections
         Number of sections in the converted document.
     today

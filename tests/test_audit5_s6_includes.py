@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from arxiv2md_beta.latex import includes, tex_source
+from arxiv2md_beta.sources.latex import includes, tex_source
 
 
 def _make_tree(tmp_path: Path) -> Path:

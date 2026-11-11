@@ -9,11 +9,11 @@ from typing import Any, cast
 
 from loguru import logger
 
-from arxiv2md_beta.citations.formatter import clean_citation_key_token, extract_citation_surname
 from arxiv2md_beta.network.retry import request_with_retries
 from arxiv2md_beta.settings import get_settings
 from arxiv2md_beta.utils.arxiv_ids import strip_version
 from arxiv2md_beta.utils.html_attrs import attr_str
+from arxiv2md_beta.utils.text import clean_citation_key_token, extract_citation_surname
 
 
 def submission_date_from_new_style_arxiv_id(arxiv_id: str) -> str | None:

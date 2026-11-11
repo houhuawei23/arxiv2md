@@ -7,16 +7,16 @@ from pathlib import Path
 from arxiv2md_beta.cli.params import PaperYmlParams
 from arxiv2md_beta.exceptions import UserInputError
 from arxiv2md_beta.network.arxiv_api import fetch_arxiv_metadata
-from arxiv2md_beta.output.metadata import (
+from arxiv2md_beta.output.metadata.paper_yml import (
     PAPER_YML_SCHEMA_VERSION,
     arxiv_id_from_paper_yml_dict,
     load_paper_yml,
     migrate_paper_yml_v1_to_v2,
     write_paper_yml_file,
 )
-from arxiv2md_beta.output.metadata_tex import fetch_and_merge_tex_affiliations_for_metadata
-from arxiv2md_beta.output.paper_yml_path import resolve_paper_yml_output_path
+from arxiv2md_beta.output.metadata.paper_yml_path import resolve_paper_yml_output_path
 from arxiv2md_beta.query.parser import parse_arxiv_input
+from arxiv2md_beta.sources.latex.enrichment import fetch_and_merge_tex_affiliations_for_metadata
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.utils.timing import async_timed_operation
 

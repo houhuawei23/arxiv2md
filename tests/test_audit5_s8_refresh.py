@@ -16,7 +16,7 @@ import pytest
 
 from arxiv2md_beta.cli.params import PaperYmlParams
 from arxiv2md_beta.cli.runner.paper_yml import run_paper_yml_flow
-from arxiv2md_beta.output.metadata import (
+from arxiv2md_beta.output.metadata.paper_yml import (
     _metadata_to_paper_yml,
     load_paper_yml,
     merge_paper_yml_preserve_user_fields,

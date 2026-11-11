@@ -163,7 +163,7 @@ async def _process_web(input_text: str, params: ConvertParams, kind: str) -> Pat
     have no paper.yml, sidecars, or PDF. The idempotency machinery (claim
     marker + completed-dir scan) is shared with the paper paths.
     """
-    from arxiv2md_beta.ingestion.web import ingest_web_article
+    from arxiv2md_beta.web.ingest import ingest_web_article
 
     query = parse_web_input(input_text, kind)
     label = "WeChat article" if kind == WEB_WECHAT else "web page"
@@ -273,7 +273,7 @@ async def _pdf_fallback_flow(query, params: ConvertParams, reason: Exception) ->
     """TeX pipeline failed: download the arXiv PDF and point at mineru.
 
     Business shape (dir + PDF + manifest) lives in
-    :func:`arxiv2md_beta.ingestion.persist.pdf_fallback_output`; this CLI
+    :func:`arxiv2md_beta.ingestion.finalize.persist.pdf_fallback_output`; this CLI
     wrapper only talks to the user and raises the typed partial-success
     signal :class:`PdfFallbackCompleted` (exit 7) so scripts can tell
     "PDF ready, needs external parsing" from a plain failure.
@@ -281,7 +281,7 @@ async def _pdf_fallback_flow(query, params: ConvertParams, reason: Exception) ->
     import typer
 
     from arxiv2md_beta.exceptions import PdfFallbackCompleted
-    from arxiv2md_beta.ingestion.persist import pdf_fallback_output
+    from arxiv2md_beta.ingestion.finalize.persist import pdf_fallback_output
 
     paper_output_dir = await pdf_fallback_output(query=query, params=params)
     pdf_path = paper_output_dir / f"{paper_output_dir.name}.pdf"
@@ -331,12 +331,12 @@ async def run_convert_flow(params: ConvertParams) -> Path:
     singleton stays untouched. Concurrent flows with different settings are
     isolated.
     """
-    from arxiv2md_beta.latex.tex_source import (
+    from arxiv2md_beta.settings import settings_context
+    from arxiv2md_beta.sources.latex.tex_source import (
         ArchiveExtractionError,
         ImageExtractionError,
         TexSourceNotFoundError,
     )
-    from arxiv2md_beta.settings import settings_context
 
     async def _impl() -> Path:
         async with async_timed_operation("run_convert_flow"):

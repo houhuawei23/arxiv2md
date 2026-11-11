@@ -15,12 +15,6 @@ import pytest
 
 from arxiv2md_beta.cli.runner.convert import run_convert_flow
 from arxiv2md_beta.exceptions import IngestionError, UserInputError
-from arxiv2md_beta.ingestion.web import (
-    _extract_article,
-    _guess_ext,
-    _localize_images,
-    ingest_web_article,
-)
 from arxiv2md_beta.output.layout import find_completed_output_dir
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.query.web_urls import (
@@ -31,6 +25,12 @@ from arxiv2md_beta.query.web_urls import (
     identity_for_web_url,
     parse_web_input,
     slugify_web_title,
+)
+from arxiv2md_beta.web.ingest import (
+    _extract_article,
+    _guess_ext,
+    _localize_images,
+    ingest_web_article,
 )
 
 WECHAT_HTML = """
@@ -256,8 +256,8 @@ def test_fetch_zhihu_page_falls_back_to_browser(monkeypatch: pytest.MonkeyPatch)
     import asyncio
     from dataclasses import dataclass
 
-    import arxiv2md_beta.ingestion.browser as browser_mod
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.browser as browser_mod
+    import arxiv2md_beta.web.ingest as web
 
     @dataclass
     class ChallengeResp:
@@ -286,7 +286,7 @@ def test_trafilatura_relative_images_resolved(monkeypatch: pytest.MonkeyPatch) -
     """Trafilatura output goes through our relative→absolute URL resolution."""
     import trafilatura as tf
 
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     def fake_extract(html, **kw):  # noqa: ANN001, ARG001 - test stub
         return "body text\n\n![logo](/img/logo.png)"
@@ -302,7 +302,7 @@ def test_trafilatura_relative_images_resolved(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_extract_generic_fallback_when_trafilatura_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     monkeypatch.setattr(web, "_trafilatura_extract", lambda html, url: ("", {}))
     query = parse_web_input("https://example.com/post")
@@ -314,7 +314,7 @@ def test_extract_generic_fallback_when_trafilatura_empty(monkeypatch: pytest.Mon
 
 def test_extract_generic_fallback_on_mega_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
     """A flattened references table (one huge line) triggers tier-2 fallback."""
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     mega = "x" * 8000 + " [ref1](https://a) [ref2](https://b)"
     monkeypatch.setattr(web, "_trafilatura_extract", lambda html, url: (mega, {"title": "T"}))
@@ -389,7 +389,7 @@ def test_prune_unwraps_noscript_lazy_images() -> None:
 
 def test_extract_date_from_meta_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Dates come from head metas; trafilatura text-scanned dates are ignored."""
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     html = """
     <html><head><meta property="article:modified_time" content="2026-05-01T10:00:00Z"></head>
@@ -402,7 +402,7 @@ def test_extract_date_from_meta_only(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_extract_falls_back_when_content_images_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
     """Trafilatura keeping zero content images while DOM has them → tier-2."""
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     html = """
     <html><head><title>T</title></head><body>
@@ -418,7 +418,7 @@ def test_extract_falls_back_when_content_images_dropped(monkeypatch: pytest.Monk
 
 
 def test_content_image_heuristic() -> None:
-    from arxiv2md_beta.ingestion.web import _is_content_image
+    from arxiv2md_beta.web.ingest import _is_content_image
 
     assert _is_content_image("https://upload.wikimedia.org/a/200px-x.png")
     assert _is_content_image("https://x/img.png", width="300")
@@ -471,7 +471,7 @@ def test_guess_ext_precedence() -> None:
 
 
 def test_ingest_wechat_article_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     monkeypatch.setattr(web, "_fetch_page", _fake_fetch(WECHAT_HTML))
     monkeypatch_client(FakeClient({"https://mmbiz.qpic.cn/mmbiz_png/abc?wx_fmt=png": FakeResp(b"\x89PNG fake")}))
@@ -499,7 +499,7 @@ def test_write_output_front_matter_yaml_safety(tmp_path: Path) -> None:
     """
     import yaml as _yaml
 
-    from arxiv2md_beta.ingestion.web import WebArticle, _write_output
+    from arxiv2md_beta.web.ingest import WebArticle, _write_output
 
     article = WebArticle(
         title=r'Title with \ backslash and "quotes"',
@@ -535,6 +535,6 @@ def _fake_fetch(html: str):
 
 
 def monkeypatch_client(fake: FakeClient) -> None:
-    import arxiv2md_beta.ingestion.web as web
+    import arxiv2md_beta.web.ingest as web
 
     web.get_http_client = lambda: fake  # type: ignore[assignment]

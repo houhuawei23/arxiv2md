@@ -1,4 +1,4 @@
-"""Constants shared across ingestion modules."""
+"""Web fetch constants."""
 
 from __future__ import annotations
 

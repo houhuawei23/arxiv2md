@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from arxiv2md_beta.output.metadata import (
+from arxiv2md_beta.output.metadata.paper_yml import (
     PAPER_YML_SCHEMA_VERSION,
     arxiv_id_from_paper_yml_dict,
     bib_sidecar_path,
