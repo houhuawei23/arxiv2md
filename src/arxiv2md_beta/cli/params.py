@@ -5,9 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from arxiv2md_beta.params import ConvertParams
-
-__all__ = ["ConvertParams", "ImagesParams", "PaperYmlParams"]
+__all__ = ["ImagesParams", "PaperYmlParams"]
 
 
 @dataclass(frozen=True)

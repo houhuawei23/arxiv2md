@@ -103,7 +103,7 @@ def iter_block_descendants(node: Any) -> Any:
             yield from iter_block_descendants(child)
 
 
-def iter_inline_lists(node: Any, _top: bool = True) -> Any:
+def iter_inline_lists(node: Any) -> Any:
     """Yield every inline list reachable from *node* per ``_CHILD_SPECS``.
 
     Includes nested emphasis/link inlines (their ``inlines`` lists are
@@ -119,18 +119,18 @@ def iter_inline_lists(node: Any, _top: bool = True) -> Any:
         if kind == "inline":
             yield children
             for il in children:
-                yield from iter_inline_lists(il, _top=False)
+                yield from iter_inline_lists(il)
         elif kind == "inline_list":
             for row in children:
                 yield row
                 for il in row:
-                    yield from iter_inline_lists(il, _top=False)
+                    yield from iter_inline_lists(il)
         elif kind == "inline_list_list":
             for row in children:
                 for cell in row:
                     yield cell
                     for il in cell:
-                        yield from iter_inline_lists(il, _top=False)
+                        yield from iter_inline_lists(il)
 
 
 class IRVisitor:

@@ -11,7 +11,6 @@ import pytest
 from arxiv2md_beta.settings import load_settings, reset_settings_cache
 from arxiv2md_beta.utils.logging_config import (
     configure_logging,
-    get_log_file,
     log_run_result,
     reset_run_state,
     resolve_run_label,
@@ -79,7 +78,6 @@ def test_per_run_log_file_layout_and_content(tmp_path: Path) -> None:
     # <stamp>-<subcommand>-<label>.log; under pytest argv carries no
     # positional, so the label falls back to "run"
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}-convert-run", log_path.stem)
-    assert get_log_file() == log_path
 
     from loguru import logger
 
@@ -98,7 +96,6 @@ def test_configure_logging_returns_none_when_disabled(tmp_path: Path) -> None:
     s = _settings_with_logs_dir(tmp_path)
     s = s.model_copy(update={"features": s.features.model_copy(update={"enable_file_logging": False})})
     assert configure_logging(settings=s, subcommand="convert") is None
-    assert get_log_file() is None
 
 
 # ── Retention cleanup ────────────────────────────────────────────────────────

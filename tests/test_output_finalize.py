@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from arxiv2md_beta.cli.output_finalize import emit_result_json_line
-from arxiv2md_beta.cli.params import ConvertParams
 from arxiv2md_beta.ingestion.persist import (
     format_output,
     resolve_paper_output_dir,
     write_split_markdown_sidecars,
 )
 from arxiv2md_beta.output.layout import build_output_basename
+from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 
 

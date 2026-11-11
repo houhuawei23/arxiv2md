@@ -1,6 +1,5 @@
 """JSON emitter: DocumentIR → structured JSON files.
 
-Replaces the legacy ``output/structured_export.py`` for the IR pipeline.
 Produces ``paper.meta.json``, ``paper.document.json``, ``paper.assets.json``,
 ``paper.bib.json``, and ``paper.graph.json`` with full IR block structures.
 """
@@ -149,7 +148,7 @@ def _content_fingerprint(doc: DocumentIR) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Graph builder (IR-native, replaces legacy build_graph)
+# Graph builder
 # ---------------------------------------------------------------------------
 
 

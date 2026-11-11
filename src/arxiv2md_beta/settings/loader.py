@@ -333,27 +333,3 @@ def set_settings(settings: AppSettings) -> None:
     global _SETTINGS, _LAST_LOAD_KEY
     _SETTINGS = settings
     _LAST_LOAD_KEY = None
-
-
-def apply_cli_overrides(settings: AppSettings, args: Any) -> AppSettings:
-    """Apply argparse Namespace onto settings (CLI wins over file/env)."""
-    cli = settings.cli_defaults.model_copy()
-    if getattr(args, "parser", None) is not None:
-        cli = cli.model_copy(update={"parser": args.parser})
-    if getattr(args, "source", None) is not None:
-        cli = cli.model_copy(update={"source": args.source})
-    if getattr(args, "section_filter_mode", None) is not None:
-        cli = cli.model_copy(update={"section_filter_mode": args.section_filter_mode})
-
-    output = settings.output.model_copy()
-    if getattr(args, "include_anchors", None) is not None:
-        output = output.model_copy(update={"include_anchors": args.include_anchors})
-    if getattr(args, "linked_citations", None) is not None:
-        output = output.model_copy(update={"linked_citations": args.linked_citations})
-
-    output_naming = settings.output_naming.model_copy()
-    if getattr(args, "naming_scheme", None) is not None:
-        output_naming = output_naming.model_copy(update={"naming_scheme": args.naming_scheme})
-
-    out = settings.model_copy(update={"cli_defaults": cli, "output": output, "output_naming": output_naming})
-    return out

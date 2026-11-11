@@ -75,10 +75,6 @@ class CacheSection(BaseModel):
     ttl_seconds: int
 
 
-class PathsSection(BaseModel):
-    user_config_dir: str
-
-
 class UrlsSection(BaseModel):
     arxiv_host: str
     arxiv_mirror_host: str = Field(
@@ -190,7 +186,6 @@ class LoggingSection(BaseModel):
     file_rotation: str
     file_retention: str
     file_compression: str
-    default_log_file: str
     per_run_files: bool = Field(
         default=True,
         description="One log file per run under the logs dir (day subdirectories, "
@@ -258,7 +253,6 @@ class AppSettings(BaseModel):
     app: AppSection
     http: HttpSection
     cache: CacheSection
-    paths: PathsSection
     urls: UrlsSection
     cli_defaults: CliDefaultsSection
     output_naming: OutputNamingSection
@@ -277,12 +271,6 @@ class AppSettings(BaseModel):
         xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
         base = Path(xdg).expanduser().resolve() if xdg else (Path.home() / ".cache").resolve()
         return (base / "arxiv2md-beta" / p).resolve()
-
-    def resolved_user_config_dir(self) -> Path:
-        return Path(self.paths.user_config_dir).expanduser().resolve()
-
-    def resolved_default_log_file(self) -> Path:
-        return self.resolved_user_config_dir() / self.logging.default_log_file
 
     def resolved_logs_dir(self) -> Path:
         """Resolve the log directory: relative to the cache root, absolute as-is."""

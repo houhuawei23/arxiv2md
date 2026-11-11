@@ -30,8 +30,6 @@ def _write_bibtex_file(output_path: str, bibtex: str) -> None:
 # Regex patterns for extracting identifiers
 DOI_PATTERN = re.compile(r"10\.\d{4,}\/[^\s\"'<>]+", re.IGNORECASE)
 ARXIV_PATTERN = re.compile(r"arXiv:(\d{4}\.\d{4,}(?:v\d+)?)", re.IGNORECASE)
-URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-PMID_PATTERN = re.compile(r"PMID:\s*(\d+)", re.IGNORECASE)
 
 
 def _strip_doi_punctuation(raw: str) -> str:
@@ -301,20 +299,6 @@ def extract_identifiers(text: str) -> dict[str, str]:
     arxiv_match = ARXIV_PATTERN.search(text)
     if arxiv_match:
         identifiers["arxiv_id"] = arxiv_match.group(1)
-
-    # Extract PMID
-    pmid_match = PMID_PATTERN.search(text)
-    if pmid_match:
-        identifiers["pmid"] = pmid_match.group(1)
-
-    # Extract URL (only if no DOI found, to avoid duplicates)
-    if "doi" not in identifiers:
-        url_match = URL_PATTERN.search(text)
-        if url_match:
-            url = url_match.group(0)
-            # Skip URLs that are just DOIs (any doi.org host form)
-            if "doi.org/" not in url:
-                identifiers["url"] = url
 
     return identifiers
 

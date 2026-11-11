@@ -337,7 +337,7 @@ def finalize_ingestion_output(
 
     m = doc.metadata
     result_title = m.title or arxiv_id
-    author_names = [a.name for a in m.authors]
+    author_names = m.author_names
     summary_lines: list[str] = []
     if result_title:
         summary_lines.append(f"# Title: {result_title}")

@@ -244,9 +244,6 @@ class NumberingPass(IRPass):
                 num = str(block.algorithm_number or "").strip()
                 base = block.label or (f"alg-{num}" if num else "algorithm")
                 block.anchor = unique_slug(base, self._used_anchors)
-        elif t == "heading":
-            if not block.anchor and block.label:
-                block.anchor = unique_slug(block.label, self._used_anchors)
         else:
             for sub in child_block_lists(block):
                 for child in sub:

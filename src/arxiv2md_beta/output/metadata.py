@@ -306,11 +306,6 @@ def arxiv_id_from_paper_yml_dict(data: dict) -> str:
     raise ParseError("Could not find arXiv id in paper.yml (identifiers.arxiv or paper.id)")
 
 
-def arxiv_id_from_paper_yml(path: Path) -> str:
-    """Extract arXiv id string from ``paper.yml`` (``identifiers.arxiv`` or ``paper.id``)."""
-    return arxiv_id_from_paper_yml_dict(load_paper_yml(path))
-
-
 def _metadata_to_paper_yml(metadata: dict) -> dict:
     """Convert arXiv API metadata to the nested paper.yml structure (schema v2).
 

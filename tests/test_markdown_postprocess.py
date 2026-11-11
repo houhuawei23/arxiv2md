@@ -345,8 +345,6 @@ class TestEmitterEscapesLiteralDollars:
     def test_code_span_dollar_verbatim(self) -> None:
         from arxiv2md_beta.ir import EmphasisIR, ParagraphIR, TextIR
 
-        doc = self._doc(
-            [ParagraphIR(inlines=[EmphasisIR(style="code", inlines=[TextIR(text="cost $5")])])]
-        )
+        doc = self._doc([ParagraphIR(inlines=[EmphasisIR(style="code", inlines=[TextIR(text="cost $5")])])])
         out = MarkdownEmitter().emit(doc)
         assert "`cost $5`" in out

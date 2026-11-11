@@ -263,11 +263,11 @@ async def process_images_async(
                     if is_pdf:
                         async with concurrency_slot("pdf", img_cfg.global_pdf_concurrency):
                             relative_path, original_filename = await loop.run_in_executor(
-                                process_pool, bound_func, source_path, images_dir, idx
+                                process_pool, bound_func, source_path, images_dir
                             )
                     else:
                         relative_path, original_filename = await loop.run_in_executor(
-                            None, bound_func, source_path, images_dir, idx
+                            None, bound_func, source_path, images_dir
                         )
                 image_map[idx] = relative_path
                 filename_map[idx] = original_filename
@@ -385,7 +385,6 @@ def _atomic_write(write, output_path: Path) -> None:
 def _process_single_image(
     source_path: Path,
     output_dir: Path,
-    index: int,
     *,
     assigned_name: str | None = None,
     dpi: int,
@@ -403,8 +402,6 @@ def _process_single_image(
         Source image file path
     output_dir : Path
         Output directory for processed images
-    index : int
-        Image index (for fallback naming)
     assigned_name : str, optional
         Pre-assigned collision-free output filename (audit5 G3-1); falls
         back to the stem-derived name when absent.

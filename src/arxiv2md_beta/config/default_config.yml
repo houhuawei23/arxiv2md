@@ -31,9 +31,6 @@ cache:
   dir: "~/.cache/arxiv2md-beta"
   ttl_seconds: 86400
 
-paths:
-  user_config_dir: "~/.arxiv2md_beta"
-
 urls:
   arxiv_host: "arxiv.org"
   # Mirror origin with independent rate limiting; also serves /pdf/, /src/, /html/.
@@ -94,7 +91,6 @@ logging:
   file_rotation: "10 MB"
   file_retention: "7 days"
   file_compression: zip
-  default_log_file: "arxiv2md_beta.log"
   # Per-run log files: ~/.cache/arxiv2md-beta/logs/YYYY-MM-DD/YYYY-MM-DD-HH-MM-SS-<subcommand>-<label>.log
   per_run_files: true
   dir: "logs"

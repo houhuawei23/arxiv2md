@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Iterable
+from datetime import datetime
 from difflib import SequenceMatcher
 
 from arxiv2md_beta.contracts import ParsedArxivHtml, ParsedAuthor, SectionNode
@@ -360,11 +361,6 @@ def _extract_degraded_authors(root: Tag) -> list[ParsedAuthor]:
     return authors
 
 
-def _extract_authors(soup: BeautifulSoup) -> list[str]:
-    """Extract author name strings (backward-compatible wrapper)."""
-    return [a.name for a in _extract_authors_with_affiliations(soup)]
-
-
 def _extract_authors_with_affiliations(soup: BeautifulSoup) -> list[ParsedAuthor]:
     """Extract structured author records (name + affiliations) from arXiv HTML.
 
@@ -459,9 +455,7 @@ def _parse_structured_author_blocks(container: Tag) -> list[ParsedAuthor]:
         if br_authors:
             results.extend(br_authors)
 
-    if results:
-        return results
-    return []
+    return results
 
 
 def _parse_br_delimited_authors(personname: Tag) -> list[ParsedAuthor]:
@@ -780,7 +774,7 @@ def _looks_like_name(text: str) -> bool:
 
     words = cleaned.split()
     # Names are typically 2-5 words
-    if len(words) < 1 or len(words) > 6:
+    if len(words) > 6:
         return False
 
     # Affiliation keywords in the text → probably not a name. Word-boundary
@@ -893,47 +887,6 @@ def _clean_single_author_text(node: Tag | NavigableString) -> str:
     return text
 
 
-def _clean_author_text(node: Tag) -> list[str]:
-    """Extract clean author names/affiliations, filtering out emails and footnotes."""
-    clone = BeautifulSoup(str(node), "html.parser")
-    # Remove superscripts (footnote markers)
-    for sup in clone.find_all("sup"):
-        sup.decompose()
-    # Remove note elements
-    for note in clone.find_all(class_=re.compile(r"ltx_note|ltx_role_footnote")):
-        note.decompose()
-
-    text = clone.get_text("\n", strip=True)
-    parts = [re.sub(r"\s+", " ", part).strip() for part in text.splitlines()]
-
-    cleaned: list[str] = []
-    for part in parts:
-        if not part:
-            continue
-        # Strip leading & (author separator in some papers)
-        part = part.lstrip("&").strip()
-        if not part:
-            continue
-        # Skip emails
-        if _EMAIL_RE.match(part):
-            continue
-        # Skip pure numbers (footnote references)
-        if part.isdigit():
-            continue
-        # Skip footnote markers and contribution keywords
-        part_lower = part.lower()
-        if any(marker in part_lower for marker in _SKIP_KEYWORDS):
-            continue
-        # Skip very long text (likely contribution statements)
-        if len(part) > get_settings().parsing.max_author_part_length:
-            continue
-        # Skip text that looks like a sentence (contains multiple periods or common sentence patterns)
-        if part.count(".") > 1 or (part.endswith(".") and len(part) > 40):
-            continue
-        cleaned.append(part)
-    return cleaned
-
-
 def _extract_abstract(soup: BeautifulSoup) -> str | None:
     abstract = soup.find(class_=re.compile(r"ltx_abstract"))
     if not abstract:
@@ -1006,9 +959,6 @@ def _extract_submission_date(soup: BeautifulSoup) -> str | None:
 
 def _parse_date_string(date_str: str) -> str | None:
     """Parse various date formats and return YYYYMMDD."""
-    import re
-    from datetime import datetime
-
     # Try common date formats
     formats = [
         "%Y-%m-%d",

@@ -341,9 +341,3 @@ class CompletedIdentityIndex:
     def lookup(self, identity: str) -> Path | None:
         """Completed directory for ``identity``, or None."""
         return self.by_identity.get(identity)
-
-
-def determine_images_dir(settings: AppSettings | None = None) -> str:
-    """Return configured images subdirectory name (e.g. ``images``)."""
-    s = settings or get_settings()
-    return s.cli_defaults.images_subdir

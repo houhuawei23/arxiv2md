@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 # ── Run state (single CLI process = single run) ──────────────────────────────
 
 _run_started_at: datetime | None = None
-_run_log_file: Path | None = None
 
 # Options that consume the next argv token as their value — skipped when
 # deriving the run label so `-o outputs` doesn't label the log "outputs".
@@ -172,7 +171,7 @@ def configure_logging(
     Path | None
         Path to the log file if file logging is enabled, otherwise ``None``.
     """
-    global _run_started_at, _run_log_file
+    global _run_started_at
 
     s = settings or get_settings()
     log = s.logging
@@ -211,7 +210,6 @@ def configure_logging(
                     retention=log.file_retention,
                     compression=log.file_compression,
                 )
-            _run_log_file = eff_log_path
             _log_run_header(s)
 
     return eff_log_path if eff_file else None
@@ -247,19 +245,12 @@ def log_run_result(*, status: str, exit_code: int) -> None:
         return
     delta = datetime.now().astimezone() - _run_started_at
     logger.info(f"Run finished | result={status} exit_code={exit_code} elapsed={delta.total_seconds():.2f}s")
-    _ = _run_log_file  # kept for tests / future consumers
-
-
-def get_log_file() -> Path | None:
-    """Path of this run's log file, or ``None`` when file logging is off."""
-    return _run_log_file
 
 
 def reset_run_state() -> None:
     """Clear run state (test isolation)."""
-    global _run_started_at, _run_log_file
+    global _run_started_at
     _run_started_at = None
-    _run_log_file = None
 
 
 def get_logger() -> Logger:

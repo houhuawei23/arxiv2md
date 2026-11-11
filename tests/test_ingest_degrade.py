@@ -9,10 +9,10 @@ from __future__ import annotations
 import pytest
 
 import arxiv2md_beta.ingestion.orchestrator as orch_module
-from arxiv2md_beta.cli.params import ConvertParams
 from arxiv2md_beta.exceptions import NetworkError
 from arxiv2md_beta.ingestion.orchestrator import IngestionOrchestrator
 from arxiv2md_beta.latex.tex_source import TexSourceNotFoundError
+from arxiv2md_beta.params import ConvertParams
 
 
 def _params(tmp_path, *, no_images: bool = False) -> ConvertParams:
@@ -34,7 +34,6 @@ def _params(tmp_path, *, no_images: bool = False) -> ConvertParams:
 
 def _orchestrator_with_output_dir(tmp_path) -> IngestionOrchestrator:
     orch = IngestionOrchestrator(_params(tmp_path))
-    orch._parse_query()
     orch._paper_output_dir = tmp_path / "paper"
     orch._paper_output_dir.mkdir(parents=True, exist_ok=True)
     return orch
@@ -99,7 +98,6 @@ async def test_affiliation_fetch_handles_timeout(tmp_path, monkeypatch):
     settings = base.model_copy(update={"ingestion": ingestion})
     params = _params(tmp_path, no_images=True)
     orch = IngestionOrchestrator(params, settings=settings)
-    orch._parse_query()
     orch._paper_output_dir = tmp_path / "paper"
     orch._paper_output_dir.mkdir(parents=True, exist_ok=True)
 

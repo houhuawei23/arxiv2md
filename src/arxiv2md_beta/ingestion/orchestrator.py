@@ -132,8 +132,6 @@ class IngestionOrchestrator:
         :meth:`_reap_tex_task` before propagating.
         """
         # ── Stage 1: acquire source + metadata ────────────────────────────
-        with self._performance.stage("parse_query"):
-            self._parse_query()
         # The TeX download depends only on the arXiv id — start it now so it
         # overlaps the HTML fetch + parse phase instead of serializing after it.
         tex_task = self._start_tex_fetch()
@@ -344,9 +342,6 @@ class IngestionOrchestrator:
         )
         return result, metadata
 
-    def _parse_query(self) -> None:
-        """No-op — the query is resolved in ``__init__`` (see runner precompute)."""
-
     # ── Step 1: Fetch HTML ─────────────────────────────────────────────
 
     async def _fetch_html(self) -> None:
@@ -368,7 +363,6 @@ class IngestionOrchestrator:
         by LaTeXML's shared element ids. Network errors degrade to a warning
         — an unrepaired figure still converts, just without labels.
         """
-        assert self._html is not None
         from arxiv2md_beta.exceptions import NonRetryableNetworkError
         from arxiv2md_beta.html.svg_repair import labelless_picture_svg_spans, substitute_svgs_from_ar5iv
         from arxiv2md_beta.network.download import fetch_text_with_retries

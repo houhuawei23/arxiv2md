@@ -190,11 +190,11 @@ class TestPdfFallback:
 
     @pytest.mark.asyncio
     async def test_tex_failure_downloads_pdf_and_raises_exit7(self, tmp_path, monkeypatch):
-        from arxiv2md_beta.cli.params import ConvertParams
         from arxiv2md_beta.cli.runner.convert import run_convert_flow
         from arxiv2md_beta.exceptions import PdfFallbackCompleted
         from arxiv2md_beta.network import fetch as fetch_module
         from arxiv2md_beta.output.manifest import read_paper_manifest
+        from arxiv2md_beta.params import ConvertParams
 
         monkeypatch.setattr(
             fetch_module,

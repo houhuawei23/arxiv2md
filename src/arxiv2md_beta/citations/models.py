@@ -43,4 +43,4 @@ class ParsedCitation:
     key: str
     text: str
     identifiers: dict[str, str] = field(default_factory=dict)
-    # identifiers may contain: doi, arxiv_id, url, pmid, etc.
+    # identifiers may contain: doi, arxiv_id.

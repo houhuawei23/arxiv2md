@@ -10,11 +10,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from arxiv2md_beta.cli.params import ConvertParams
 from arxiv2md_beta.cli.runner import run_batch_flow
 from arxiv2md_beta.cli.runner.batch import merge_convert_params, template_for_workers
 from arxiv2md_beta.exceptions import UserInputError
 from arxiv2md_beta.output.manifest import build_paper_manifest, write_paper_manifest
+from arxiv2md_beta.params import ConvertParams
 
 
 def _template(output: str | None = None) -> ConvertParams:

@@ -99,17 +99,12 @@ class EquationIR(BlockIR):
 
 
 class FigureIR(BlockIR):
-    """A figure with one or more images and a caption.
-
-    ``kind`` distinguishes image figures from table-figures and algorithm-figures
-    (common in HTML-formatted arXiv papers).
-    """
+    """A figure with one or more images and a caption."""
 
     type: Literal["figure"] = "figure"
     images: list[ImageRefIR] = Field(default_factory=list)
     caption: list[InlineUnion] = Field(default_factory=list)
     figure_id: str | None = None  # e.g. "figure-2"
-    kind: Literal["image", "table", "algorithm"] = "image"
     # Grid layout (rows of cells) preserved from an HTML table inside the
     # figure, e.g. ar5iv's multi-row panel figures. Each cell is a list of
     # inlines (ImageRefIR for images, text/math for row/column labels). When

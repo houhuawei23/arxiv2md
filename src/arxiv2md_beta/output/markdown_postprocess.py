@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import re
 
-from arxiv2md_beta.output.markdown_utils import protect_fenced_code, restore_protected_code
+from arxiv2md_beta.output.markdown_utils import (
+    format_markdown_output,
+    protect_fenced_code,
+    restore_protected_code,
+)
 
 _ANCHOR_TAG_RE = re.compile(r'<a id="[^"]*"></a>')
 _TRAILING_MATH_SPACE_RE = re.compile(r"\\(?: |\,|\;|\:|\!|quad|qquad|hspace\{[^}]*\})\s*$")
@@ -312,6 +316,4 @@ def finalize_markdown(text: str) -> str:
     Replaces the former two-layer postprocess (one pass at emission, a second
     at CLI finalize) with a single application right after emission.
     """
-    from arxiv2md_beta.output.markdown_utils import format_markdown_output
-
     return clean_markdown_output(format_markdown_output(text))

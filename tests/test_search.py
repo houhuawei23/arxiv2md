@@ -93,3 +93,40 @@ def test_parse_api_entries_multiple() -> None:
 def test_parse_api_entries_empty_feed() -> None:
     assert parse_api_entries("<feed xmlns='http://www.w3.org/2005/Atom'></feed>") == []
     assert parse_api_entries("not xml at all") == []
+
+
+def test_search_cmd_json_output_is_pure_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With --json the command prints exactly one JSON blob (no table)."""
+    import asyncio
+    import json
+
+    import typer
+    from typer.testing import CliRunner
+
+    from arxiv2md_beta.cli.search_cmd import search_cmd
+
+    async def fake_search(*args: object, **kwargs: object) -> list[dict[str, object]]:
+        return [
+            {
+                "arxiv_id": "2310.06825v1",
+                "title": "Mistral 7B",
+                "submission_date": "20231010",
+                "authors": [{"name": "Albert Q. Jiang"}],
+                "primary_category": "cs.CL",
+                "abstract_url": "http://arxiv.org/abs/2310.06825v1",
+            }
+        ]
+
+    monkeypatch.setattr("arxiv2md_beta.cli.search_cmd.search_arxiv", fake_search)
+    # run_async also closes the process-wide HTTP client, which earlier async
+    # tests may have bound to a now-closed loop — bypass it with plain asyncio.run.
+    monkeypatch.setattr("arxiv2md_beta.network.http.run_async", asyncio.run)
+
+    test_app = typer.Typer()
+    test_app.command()(search_cmd)
+    result = CliRunner().invoke(test_app, ["mistral", "--json"])
+
+    assert result.exit_code == 0
+    parsed = json.loads(result.output)
+    assert parsed[0]["arxiv_id"] == "2310.06825v1"
+    assert "arxiv search" not in result.output.lower()

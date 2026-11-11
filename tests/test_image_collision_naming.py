@@ -80,7 +80,7 @@ class TestAssignedNameProcessing:
         out_dir.mkdir()
 
         rel, stem = _process_single_image(
-            src, out_dir, 0, assigned_name="fig_1.png", dpi=150, trim_whitespace=False, trim_tolerance=10
+            src, out_dir, assigned_name="fig_1.png", dpi=150, trim_whitespace=False, trim_tolerance=10
         )
         assert (out_dir / "fig_1.png").read_bytes() == src.read_bytes()
         assert rel == Path("images/fig_1.png")

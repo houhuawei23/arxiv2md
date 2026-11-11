@@ -10,7 +10,7 @@ sometimes as private names, dragging a latex→network dependency along.
 from __future__ import annotations
 
 
-def norm_name(s: str) -> str:
+def _norm_name(s: str) -> str:
     """Lowercase, dot-free, whitespace-normalized form of a personal name."""
     return " ".join(s.lower().replace(".", " ").split())
 
@@ -23,7 +23,7 @@ def names_match(a: str, b: str) -> bool:
     """
     if not a or not b:
         return False
-    if norm_name(a) == norm_name(b):
+    if _norm_name(a) == _norm_name(b):
         return True
     pa = a.split()
     pb = b.split()

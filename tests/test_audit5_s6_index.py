@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 import pytest
 
-from arxiv2md_beta.cli.params import ConvertParams
 from arxiv2md_beta.cli.runner.batch import run_batch_flow
 from arxiv2md_beta.output.layout import CompletedIdentityIndex
+from arxiv2md_beta.params import ConvertParams
 
 
 def _template(output: str | None = None) -> ConvertParams:

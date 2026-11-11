@@ -96,6 +96,7 @@ def search_cmd(
         if not results:
             typer.echo(f"No results for: {query}", err=True)
             raise typer.Exit(code=1)
+        return
 
     if not results:
         # Distinct from success so scripts can tell "nothing found" apart

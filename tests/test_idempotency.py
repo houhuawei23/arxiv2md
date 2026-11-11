@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from arxiv2md_beta.cli.params import ConvertParams
 from arxiv2md_beta.cli.runner import run_convert_flow
 from arxiv2md_beta.output.layout import find_completed_output_dir
+from arxiv2md_beta.params import ConvertParams
 
 
 def _params(tmp_path: Path, *, force: bool = False) -> ConvertParams:

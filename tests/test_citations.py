@@ -128,18 +128,6 @@ class TestIdentifierExtraction:
         ids = extract_identifiers(text)
         assert ids["arxiv_id"] == "2305.12345"
 
-    def test_extract_pmid(self):
-        """Extract PubMed ID from text."""
-        text = "PMID: 12345678"
-        ids = extract_identifiers(text)
-        assert ids["pmid"] == "12345678"
-
-    def test_extract_url(self):
-        """Extract URL from text."""
-        text = "Available at https://example.com/paper"
-        ids = extract_identifiers(text)
-        assert ids["url"] == "https://example.com/paper"
-
     def test_extract_multiple(self):
         """Extract multiple identifiers."""
         text = "DOI: 10.1234/test arXiv:2305.12345"

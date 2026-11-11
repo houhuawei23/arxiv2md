@@ -195,7 +195,7 @@ def _build_ignored_mask(tex: str) -> bytearray:
     return mask
 
 
-def _is_false_conditional(token: str, pos: int, tex: str) -> bool:
+def _is_false_conditional(token: str) -> bool:
     r"""True when *token* is a conditional Pandoc can't evaluate and TeX reads as false.
 
     ``\if0<X>`` for X != 0 is false (compares "0" with X); ``\if00`` compares
@@ -229,7 +229,7 @@ def _strip_false_conditionals(tex: str) -> str:
     pos = 0  # start of the not-yet-emitted slice
     m = _next_unignored_match(_IF_TOKEN_RE, tex, 0, ignored)
     while m is not None:
-        if not _is_false_conditional(m.group(0), m.end(), tex):
+        if not _is_false_conditional(m.group(0)):
             m = _next_unignored_match(_IF_TOKEN_RE, tex, m.end(), ignored)
             continue
         i, j = m.start(), m.end()

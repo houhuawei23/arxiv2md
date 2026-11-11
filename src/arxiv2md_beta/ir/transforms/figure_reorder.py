@@ -1,7 +1,7 @@
 """Figure reorder pass: move figures to their first citation paragraph.
 
-Port of the existing ``reorder_figures_to_first_reference`` logic from
-:mod:`arxiv2md_beta.output.formatter`, operating at the IR level.
+IR-level transform: each figure block is relocated to the paragraph that
+first cites it (by anchor fragment), keeping document flow readable.
 """
 
 from __future__ import annotations

@@ -813,7 +813,6 @@ class HTMLBuilder(IRBuilder):
             label=tag_id,
             images=images,
             caption=caption,
-            kind="image",
             grid=grid,
         )
 
