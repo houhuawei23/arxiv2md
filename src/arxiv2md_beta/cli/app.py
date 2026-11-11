@@ -48,9 +48,11 @@ from arxiv2md_beta.cli.options import (
     STRUCTURED_OUTPUT_OPT,
 )
 from arxiv2md_beta.cli.runner import (
+    BibtexParams,
     ImagesParams,
     PaperYmlParams,
     run_batch_sync,
+    run_bibtex_sync,
     run_convert_sync,
     run_images_sync,
     run_paper_yml_sync,
@@ -456,13 +458,7 @@ def paper_yml_cmd(
             refresh=refresh,
         )
     else:
-        if not arxiv:
-            typer.echo(
-                "Error: provide ARXIV id/URL or use --update PATH/to/paper.yml",
-                err=True,
-            )
-            raise typer.Exit(code=2)
-        arxiv_stripped = arxiv.strip()
+        arxiv_stripped = arxiv.strip() if arxiv else ""
         if not arxiv_stripped:
             typer.echo(
                 "Error: provide ARXIV id/URL or use --update PATH/to/paper.yml",
@@ -542,70 +538,16 @@ def bibtex_cmd(
         "--resolve/--no-resolve",
         help="Resolve DOIs to full metadata via Crossref.",
     ),
+    no_cache: bool = NO_CACHE_OPT,
 ) -> None:
     """Extract bibliography and export as BibTeX."""
-    from arxiv2md_beta.citations import (
-        export_bibtex,
-        parse_citations_from_html,
-        parse_citations_from_text,
+    params = BibtexParams(
+        arxiv_input=arxiv_input,
+        output=output,
+        resolve=resolve,
+        use_cache=not no_cache,
     )
-    from arxiv2md_beta.network.fetch import fetch_arxiv_html
-    from arxiv2md_beta.query.parser import parse_arxiv_input
-
-    async def _run() -> None:
-        # Check if input is a local file
-        input_path = Path(arxiv_input)
-        if input_path.exists():
-            content = input_path.read_text(encoding="utf-8")
-            if input_path.suffix.lower() in (".html", ".htm"):
-                citations = parse_citations_from_html(content)
-            else:
-                # Assume plain text/markdown
-                citations = parse_citations_from_text(content)
-        else:
-            # Fetch from arXiv
-            query = parse_arxiv_input(arxiv_input)
-            html = await fetch_arxiv_html(
-                query.html_url,
-                arxiv_id=query.arxiv_id,
-                version=query.version,
-                ar5iv_url=query.ar5iv_url,
-            )
-            citations = parse_citations_from_html(html)
-
-        if not citations:
-            typer.echo("No citations found.", err=True)
-            raise typer.Exit(code=1)
-
-        if resolve:
-            bibtex = await export_bibtex(citations)
-        else:
-            # Export without resolving
-            from arxiv2md_beta.citations.formatter import format_bibtex_database
-            from arxiv2md_beta.citations.models import CitationEntry
-
-            entries = [
-                CitationEntry(
-                    key=c.key,
-                    raw_text=c.text,
-                    entry_type="misc",
-                )
-                for c in citations
-            ]
-            bibtex = format_bibtex_database(entries)
-
-        if output:
-            output.write_text(bibtex, encoding="utf-8")
-            typer.echo(f"BibTeX exported to {output}")
-        else:
-            typer.echo(bibtex)
-
-    def _run_bibtex() -> None:
-        from arxiv2md_beta.network.http import run_async
-
-        run_async(_run())
-
-    _run_command(_run_bibtex)
+    _run_command(lambda: run_bibtex_sync(params))
 
 
 def main() -> None:

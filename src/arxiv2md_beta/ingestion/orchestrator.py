@@ -92,7 +92,7 @@ class IngestionOrchestrator:
             selected_sections if selected_sections is not None else collect_sections(params.sections, params.section)
         )
         self._base_output_dir: Path = (
-            base_output_dir if base_output_dir is not None else determine_output_dir(params.output)
+            base_output_dir if base_output_dir is not None else determine_output_dir(params.output, params.settings)
         )
 
         # Mutable pipeline state

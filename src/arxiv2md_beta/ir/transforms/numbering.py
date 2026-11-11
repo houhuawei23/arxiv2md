@@ -390,10 +390,6 @@ class NumberingPass(IRPass):
         ctx[kind] = n
         return f"{prefix}-{n}"
 
-    def _unique_anchor(self, base: str) -> str:
-        """First of ``base``, ``base-2``, ``base-3``, … not yet used."""
-        return unique_slug(base, self._used_anchors)
-
     def _claim_and_anchor(self, block, block_id: str) -> None:
         """Register *block_id* as claimed and give *block* a unique anchor.
 
@@ -404,7 +400,7 @@ class NumberingPass(IRPass):
         self._claimed.add(block_id)
         current = getattr(block, "anchor", None)
         if not current or current == block_id:
-            block.anchor = self._unique_anchor(block_id)
+            block.anchor = unique_slug(block_id, self._used_anchors)
         else:
             self._used_anchors.add(current)
         label = getattr(block, "label", None)

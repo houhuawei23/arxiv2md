@@ -989,7 +989,7 @@ class LaTeXBuilder(IRBuilder):
         c: Any = il.get("c", [])
 
         if t == "Str":
-            return TextIR(text=str(c) if isinstance(c, str) else str(c))
+            return TextIR(text=str(c))
         elif t == "Space" or t == "SoftBreak":
             return TextIR(text=" ")
         elif t == "LineBreak":

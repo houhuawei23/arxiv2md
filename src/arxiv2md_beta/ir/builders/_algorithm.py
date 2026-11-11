@@ -16,10 +16,19 @@ from bs4 import Tag
 
 from arxiv2md_beta.ir.blocks import BlockUnion, ListIR
 from arxiv2md_beta.ir.builders._math_norm import (
+    BRACE_SPACE_BEFORE_MACRO_RE,
+    COLOR_RE,
+    DEFINECOLOR_RE,
+    DISPLAYSTYLE_RE,
+    EMPTY_ENV_OPTION_RE,
+    MATH_COMMENT_RE,
+    MATH_LINEBREAK_RE,
     MBOX_TO_TEXT_RE,
+    MULTI_SPACE_RE,
     NOLINEBREAK_RE,
     PERP_IN_MATH_RE,
     PERP_REPLACEMENT,
+    PGFSYS_COLOR_RE,
     TEXT_WITH_DOLLAR_MATH_RE,
     split_dollar_math_in_text,
 )
@@ -35,7 +44,10 @@ from arxiv2md_beta.ir.inlines import InlineUnion, TextIR
 from arxiv2md_beta.utils.html_attrs import attr_str
 from arxiv2md_beta.utils.html_attrs import classes as css_classes
 
-_EQUATION_TABLE_RE = re.compile(r"ltx_equationgroup|ltx_eqn_align|ltx_eqn_table|ltx_equation")
+# ``ltx_equation`` is a prefix of ``ltx_equationgroup``, so under re.search the
+# bare ``ltx_equation`` alternative already matches every string the longer
+# name would — no separate ``ltx_equationgroup`` alternative needed.
+_EQUATION_TABLE_RE = re.compile(r"ltx_eqn_align|ltx_eqn_table|ltx_equation")
 _FIGURE_CAPTION_RE = re.compile(r"Figure\s+(\d+)", re.I)
 _TABLE_CAPTION_RE = re.compile(r"Table\s+(\d+)", re.I)
 _ALGORITHM_CAPTION_RE = re.compile(r"Algorithm\s+(\d+)", re.I)
@@ -230,34 +242,25 @@ def _normalize_math_latex(latex: str) -> str:
     whitespace while preserving ``\\\\`` line-break commands.
     """
     # Strip ar5iv/MathJax artifacts from the <annotation encoding="application/x-tex">:
-    # colored-token macros (pgfstroke / xcolor), which serialize as
-    #   \color[rgb]{...}\definecolor[named]{pgfstrokecolor}{rgb}{...}
-    #   \pgfsys@color@rgb@stroke{...}\pgfsys@color@rgb@fill{...}
-    latex = re.sub(r"\\definecolor(?:\[[^\]]*\])?\{[^}]*\}\{[^}]*\}\{[^}]*\}", " ", latex)
-    latex = re.sub(r"\\color(?:\[[^\]]*\])?\{[^}]*\}", " ", latex)
-    latex = re.sub(r"\\pgfsys@color@[a-z@]+\{[^}]*\}\{[^}]*\}\{[^}]*\}", " ", latex)
+    # colored-token macros (pgfstroke / xcolor).
+    latex = DEFINECOLOR_RE.sub(" ", latex)
+    latex = COLOR_RE.sub(" ", latex)
+    latex = PGFSYS_COLOR_RE.sub(" ", latex)
     # Bare \displaystyle is redundant in $$ ... $$ display math.
-    latex = re.sub(r"\\displaystyle\b", " ", latex)
+    latex = DISPLAYSTYLE_RE.sub(" ", latex)
     # MathJax line-wrap markers: a trailing '%' continues a wrapped line and
     # leaves stray fragments like '{% \bf Z}' or '% }\text{or}'.
-    latex = re.sub(r"(?<!\\)%", " ", latex)
+    latex = MATH_COMMENT_RE.sub(" ", latex)
     # Replace literal newlines/tabs with spaces, then collapse runs of spaces.
-    latex = re.sub(r"[\n\r\t]+", " ", latex)
-    latex = re.sub(r" {2,}", " ", latex)
+    latex = MATH_LINEBREAK_RE.sub(" ", latex)
+    latex = MULTI_SPACE_RE.sub(" ", latex)
     # Tidy brace-space artifacts left by '%' removal, e.g. '{ \bf Z}'.
-    # Only strip when the space precedes a backslash command — a plain
-    # leading space inside '\text{ ... }' / '\mbox{ ... }' is a word
-    # separator and must survive (e.g. '\gamma_{k}=0\text{ if }').
-    latex = re.sub(r"\{\s+(?=\\)", "{", latex)
+    latex = BRACE_SPACE_BEFORE_MACRO_RE.sub("{", latex)
 
     # ── macro translation ────────────────────────────────────────────────
     # ar5iv annotations keep TeX-only macros that break Markdown math renderers.
 
-    # MathJax/ar5iv serializes \begin{array} (and other environments) as
-    # '\begin{array}[] {cl}' — an empty optional position argument that KaTeX
-    # rejects ("Unknown column alignment"). Only EMPTY '[]' is dropped; a real
-    # positional arg like '\begin{array}[t]' is valid LaTeX and is kept.
-    latex = re.sub(r"\\begin\{([a-zA-Z*]+)\}\s*\[\s*\]\s*", r"\\begin{\1}", latex)
+    latex = EMPTY_ENV_OPTION_RE.sub(r"\\begin{\1}", latex)
 
     # Independence symbol: \mbox{${}\perp\mkern-11.0mu\perp{}$} -> \perp \!\!\! \perp.
     # \mkern is math-mode-only but sits inside the text-mode \mbox, so the box
@@ -269,7 +272,7 @@ def _normalize_math_latex(latex: str) -> str:
     # The replacement ends with a space so a symbol glued to its successor
     # (e.g. "...\perp{}X^e") still reads as "...\perp X^e"; collapse any
     # double space where the source already had one.
-    latex = re.sub(r" {2,}", " ", latex)
+    latex = MULTI_SPACE_RE.sub(" ", latex)
     # \mbox{text} -> \text{text} (text-mode \mbox breaks math renderers).
     latex = MBOX_TO_TEXT_RE.sub(r"\\text\1{\2}", latex)
 
@@ -317,8 +320,8 @@ def _algorithm_keyword(raw: str) -> str:
 
 
 def _get_marker_text(tag: Tag) -> str:
-    marker_text = tag.get_text(strip=True)
-    return marker_text if isinstance(marker_text, str) else ""
+    r"""Stripped text of a pseudocode marker tag (``\State`` leaves it empty)."""
+    return tag.get_text(strip=True)
 
 
 def _split_at_breaks(inlines: list) -> list[list]:

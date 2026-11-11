@@ -71,31 +71,40 @@ def _ingest_arxiv_html(params: ConvertParams, query, sections, base_output_dir: 
     ).run()
 
 
-async def _process_with(
-    spec: _ModeSpec,
-    input_text: str,
+@dataclass(frozen=True)
+class _OutputSlot:
+    """The output directory an ingestion may proceed into."""
+
+    base_output_dir: Path
+
+
+async def _prepare_output_slot(
+    *,
     params: ConvertParams,
     label: str,
-) -> Path:
-    query = spec.parse(input_text)
-    spec.log_extra(query)
-    logger.info(f"Processing {label}")
+    identity: str,
+) -> Path | _OutputSlot:
+    """Shared idempotency / dry-run / mkdir prefix of every convert flow.
 
-    sections = collect_sections(params.sections, params.section)
+    ``Path`` means "return this from the caller now": the --dry-run plan dir
+    (nothing was created or downloaded) or the completed output dir to skip
+    to. ``_OutputSlot`` means the caller may ingest into ``base_output_dir``.
+
+    Idempotency / resume: skip re-ingestion when this identity already has a
+    completed output (matching .arxiv2md-paper marker + non-empty Markdown).
+    --force bypasses the check. The identity must match the value each
+    ingestion path writes into the marker (see layout.identity_for_*).
+    """
     base_output_dir = determine_output_dir(params.output, params.settings)
 
-    # Idempotency / resume: skip re-ingestion when this identity already has a
-    # completed output (matching .arxiv2md-paper marker + non-empty Markdown).
-    # --force bypasses the check. The identity must match the value each
-    # ingestion path writes into the marker (see layout.identity_for_*).
     if not params.force:
         if params.completed_index is not None:
             # Batch supplied a shared one-scan index (audit5 X1): no rescan.
-            done = params.completed_index.lookup(spec.identity(query))
+            done = params.completed_index.lookup(identity)
         else:
             # Offloaded: the scan walks every sibling output directory (sync IO)
             # and would otherwise stall the loop for all batch workers.
-            done = await asyncio.to_thread(find_completed_output_dir, base_output_dir, spec.identity(query))
+            done = await asyncio.to_thread(find_completed_output_dir, base_output_dir, identity)
     else:
         done = None
 
@@ -112,6 +121,26 @@ async def _process_with(
     if done is not None:
         logger.info(f"Skip (already converted): {done}; use --force to re-convert")
         return done
+
+    return _OutputSlot(base_output_dir=base_output_dir)
+
+
+async def _process_with(
+    spec: _ModeSpec,
+    input_text: str,
+    params: ConvertParams,
+    label: str,
+) -> Path:
+    query = spec.parse(input_text)
+    spec.log_extra(query)
+    logger.info(f"Processing {label}")
+
+    sections = collect_sections(params.sections, params.section)
+
+    prepared = await _prepare_output_slot(params=params, label=label, identity=spec.identity(query))
+    if isinstance(prepared, Path):
+        return prepared
+    base_output_dir = prepared.base_output_dir
 
     result, metadata = await spec.ingest(params, query, sections, base_output_dir)
 
@@ -139,27 +168,12 @@ async def _process_web(input_text: str, params: ConvertParams, kind: str) -> Pat
     query = parse_web_input(input_text, kind)
     label = "WeChat article" if kind == WEB_WECHAT else "web page"
     logger.info(f"Processing {label}")
-    base_output_dir = determine_output_dir(params.output, params.settings)
 
-    identity = identity_for_web_url(query.url)
-    if not params.force:
-        if params.completed_index is not None:
-            done = params.completed_index.lookup(identity)
-        else:
-            done = await asyncio.to_thread(find_completed_output_dir, base_output_dir, identity)
-    else:
-        done = None
+    prepared = await _prepare_output_slot(params=params, label=label, identity=identity_for_web_url(query.url))
+    if isinstance(prepared, Path):
+        return prepared
 
-    if params.dry_run:
-        _echo_dry_run_plan(params=params, label=label, base_output_dir=base_output_dir, done=done)
-        return base_output_dir
-
-    base_output_dir.mkdir(parents=True, exist_ok=True)
-    if done is not None:
-        logger.info(f"Skip (already converted): {done}; use --force to re-convert")
-        return done
-
-    return await ingest_web_article(params, query, base_output_dir)
+    return await ingest_web_article(params, query, prepared.base_output_dir)
 
 
 def _echo_dry_run_plan(

@@ -7,8 +7,7 @@ import re
 from pathlib import Path
 
 from arxiv2md_beta.contracts import TexSourceInfo
-from arxiv2md_beta.exceptions import IngestionError, ParserNotAvailableError
-from arxiv2md_beta.images.processor import process_images_async
+from arxiv2md_beta.exceptions import IngestionError
 from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.latex.tex_source import ArchiveExtractionError, extract_local_archive
 from arxiv2md_beta.params import ConvertParams
@@ -131,6 +130,7 @@ async def _ingest_latex_archive(
     base_output_dir: Path,
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process a LaTeX-based local archive via the IR pipeline."""
+    from arxiv2md_beta.ingestion._builders import build_latex_from_tex_source
     from arxiv2md_beta.output.layout import create_paper_output_dir
 
     # Pre-extract metadata from raw TeX (best-effort, for output-dir naming).
@@ -156,54 +156,22 @@ async def _ingest_latex_archive(
         identity=str(query.archive_path.resolve()),
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
-
-    # Process images if enabled
-    processed_images = None
-    if not params.no_images:
-        processed_images = await process_images_async(
-            tex_source_info,
-            paper_output_dir,
-            images_dir_name,
-            disable_tqdm=params.no_progress or None,
-            max_concurrency=params.concurrency,
-        )
-
-    # Build image map from LaTeX labels/paths to local paths
-    from arxiv2md_beta.images.processor import build_latex_image_label_map
-
-    latex_image_map = build_latex_image_label_map(tex_source_info, processed_images)
-
     arxiv_id = query.archive_path.stem
 
-    # Build IR via LaTeXBuilder (offload blocking pandoc to thread pool).
-    def _build_ir() -> DocumentIR:
-        from arxiv2md_beta.ingestion._builders import build_latex_document
-        from arxiv2md_beta.latex.includes import resolve_latex_includes
-
-        main_tex = tex_source_info.main_tex_file
-        assert main_tex is not None
-        tex_content = resolve_latex_includes(main_tex, tex_source_info.extracted_dir)
-        return build_latex_document(
-            tex_content,
-            arxiv_id=arxiv_id,
-            image_path_map=latex_image_map,
-            base_dir=tex_source_info.extracted_dir,
-            title=title,
-            authors=list(authors) if authors else None,
-            abstract=abstract,
-            images_subdir=images_dir_name,
-            section_filter_mode=params.section_filter_mode,
-            sections=sections,
-            remove_refs=params.remove_refs,
-            paper_output_dir=paper_output_dir,
-        )
-
-    try:
-        doc = await asyncio.to_thread(_build_ir)
-    except ParserNotAvailableError:
-        raise
-    except Exception as e:
-        raise LocalIngestionError(f"Failed to parse LaTeX: {e}") from e
+    # Image processing + label map + include resolution + IR build are shared
+    # with the remote-LaTeX path (ingestion.latex.ingest_paper).
+    doc = await build_latex_from_tex_source(
+        tex_source_info,
+        params=params,
+        arxiv_id=arxiv_id,
+        title=title,
+        authors=list(authors) if authors else None,
+        abstract=abstract,
+        images_dir_name=images_dir_name,
+        sections=sections,
+        paper_output_dir=paper_output_dir,
+        parse_error=lambda e: LocalIngestionError(f"Failed to parse LaTeX: {e}"),
+    )
 
     return await _finalize_local_archive(
         doc,
@@ -226,6 +194,7 @@ async def _ingest_html_archive(
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process an HTML-based local archive via the IR pipeline."""
     from arxiv2md_beta.html.parser import parse_arxiv_html
+    from arxiv2md_beta.ingestion._builders import build_local_html_document
     from arxiv2md_beta.output.layout import create_paper_output_dir
 
     # Find main HTML file (look for index.html, abstract.html, or largest file)
@@ -251,44 +220,20 @@ async def _ingest_html_archive(
         identity=str(query.archive_path.resolve()),
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
-    images_dir = paper_output_dir / images_dir_name
-    images_dir.mkdir(parents=True, exist_ok=True)
-
-    # Copy images from extracted archive to output directory (bulk copies
-    # are IO-bound: off the loop, audit5 X9)
-    if not params.no_images:
-        await asyncio.to_thread(_copy_local_images, extracted_dir, images_dir)
-
-    # Build an image resolver from the copied files: map each image's name and
-    # stem to its path relative to paper_output_dir (e.g. "images/foo.png").
-    image_stem_map: dict[str, Path] = {}
-    for img in images_dir.iterdir():
-        if img.is_file():
-            rel = Path(images_dir_name) / img.name
-            image_stem_map[img.name] = rel
-            image_stem_map[img.stem] = rel
-
     arxiv_id = query.archive_path.stem
 
-    # Build IR via the shared HTML build step (consumes the same
-    # ParsedArxivHtml as the remote HTML orchestrator).
-
-    try:
-        from arxiv2md_beta.ingestion._builders import build_html_document
-
-        doc = await asyncio.to_thread(
-            build_html_document,
-            parsed,
-            arxiv_id=arxiv_id,
-            image_stem_map=image_stem_map,
-            images_subdir=images_dir_name,
-            section_filter_mode=params.section_filter_mode,
-            sections=sections,
-            remove_refs=params.remove_refs,
-            paper_output_dir=paper_output_dir,
-        )
-    except Exception as e:
-        raise LocalIngestionError(f"Failed to build IR: {e}") from e
+    # Image copy + stem map + IR build are shared with the local-HTML-file
+    # path (ingestion.local_html.ingest_local_html).
+    doc = await build_local_html_document(
+        parsed,
+        params=params,
+        arxiv_id=arxiv_id,
+        sections=sections,
+        paper_output_dir=paper_output_dir,
+        images_dir_name=images_dir_name,
+        image_sources_dir=extracted_dir,
+        build_error=lambda e: LocalIngestionError(f"Failed to build IR: {e}"),
+    )
 
     return await _finalize_local_archive(
         doc,
@@ -321,18 +266,31 @@ def _find_main_html_file(extracted_dir: Path, html_files: list[Path]) -> Path:
     return max(html_files, key=lambda p: p.stat().st_size)
 
 
-def _copy_local_images(extracted_dir: Path, images_dir: Path) -> None:
-    """Copy image files from extracted archive to the output directory.
+def _read_brace_group(tex_content: str, command_name: str) -> str | None:
+    r"""Read the balanced brace group following ``\<command_name>``.
 
-    Names are flattened into ``images_dir``; same-named files from different
-    subdirectories get ``_1``/``_2`` suffixes instead of silently overwriting
-    each other (same policy as ``local_html._copy_associated_files``).
+    Shared brace-counting loop for the regex fallbacks of the title/author
+    extractors below. Returns ``None`` when the command is absent or its
+    group is unbalanced (same contract as the two copies this replaces).
     """
-    from arxiv2md_beta.utils.file_copy import copy_images_flat
+    match = re.search(rf"\\{command_name}\s*\{{", tex_content)
+    if not match:
+        return None
 
-    image_extensions = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".pdf"}
-    sources = [img for ext in image_extensions for img in extracted_dir.rglob(f"*{ext}")]
-    copy_images_flat(sources, images_dir)
+    start_pos = match.end()
+    brace_count = 1
+    i = start_pos
+
+    while i < len(tex_content) and brace_count > 0:
+        if tex_content[i] == "{":
+            brace_count += 1
+        elif tex_content[i] == "}":
+            brace_count -= 1
+        i += 1
+
+    if brace_count == 0:
+        return tex_content[start_pos : i - 1]
+    return None
 
 
 def _extract_title_from_tex(tex_content: str) -> str | None:
@@ -353,24 +311,8 @@ def _extract_title_from_tex(tex_content: str) -> str | None:
         logger.debug(f"TexSoup title extraction failed; falling back to regex: {e}")
 
     # Fallback to regex with balanced brace matching
-    pattern = r"\\title\s*\{"
-    match = re.search(pattern, tex_content)
-    if not match:
-        return None
-
-    start_pos = match.end()
-    brace_count = 1
-    i = start_pos
-
-    while i < len(tex_content) and brace_count > 0:
-        if tex_content[i] == "{":
-            brace_count += 1
-        elif tex_content[i] == "}":
-            brace_count -= 1
-        i += 1
-
-    if brace_count == 0:
-        title_content = tex_content[start_pos : i - 1]
+    title_content = _read_brace_group(tex_content, "title")
+    if title_content is not None:
         return _clean_latex_text(title_content)
 
     return None
@@ -403,25 +345,9 @@ def _extract_authors_from_tex(tex_content: str) -> list[str]:
         logger.debug(f"TexSoup author extraction failed; falling back to regex: {e}")
 
     # Fallback to regex
-    pattern = r"\\author\s*\{"
-    match = re.search(pattern, tex_content)
-    if not match:
-        return authors
-
-    start_pos = match.end()
-    brace_count = 1
-    i = start_pos
-
-    while i < len(tex_content) and brace_count > 0:
-        if tex_content[i] == "{":
-            brace_count += 1
-        elif tex_content[i] == "}":
-            brace_count -= 1
-        i += 1
-
-    if brace_count == 0:
-        author_text = tex_content[start_pos : i - 1]
-        author_parts = re.split(r"\\and|\\AND", author_text)
+    author_group = _read_brace_group(tex_content, "author")
+    if author_group is not None:
+        author_parts = re.split(r"\\and|\\AND", author_group)
         for part in author_parts:
             cleaned = part.strip()
             cleaned = re.sub(r"^\s*%\s*", "", cleaned)

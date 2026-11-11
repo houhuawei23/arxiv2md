@@ -19,29 +19,27 @@ class ArxivQuery(BaseModel):
     ar5iv_url: str
 
 
-class LocalArchiveQuery(BaseModel):
+class LocalQueryBase(BaseModel):
+    """Fields shared by every local-file query (archive or HTML)."""
+
+    input_text: str
+    id: UUID
+    cache_dir: Path
+    # Optional metadata override
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    submission_date: str | None = None
+
+
+class LocalArchiveQuery(LocalQueryBase):
     """Parsed local archive (tar.gz/zip) query details."""
 
-    input_text: str
     archive_path: Path
     archive_type: Literal["tar.gz", "tgz", "zip"]
-    id: UUID
-    cache_dir: Path
-    # Optional metadata override
-    title: str | None = None
-    authors: list[str] = Field(default_factory=list)
-    submission_date: str | None = None
 
 
-class LocalHtmlQuery(BaseModel):
+class LocalHtmlQuery(LocalQueryBase):
     """Parsed local HTML file query details."""
 
-    input_text: str
     html_path: Path
-    id: UUID
-    cache_dir: Path
-    # Optional metadata override
-    title: str | None = None
-    authors: list[str] = Field(default_factory=list)
-    submission_date: str | None = None
     source: str = "Local"  # Source identifier (e.g., "ScienceRobotics", "Local")

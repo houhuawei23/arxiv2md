@@ -12,6 +12,7 @@ actionable install hint when missing.
 from __future__ import annotations
 
 from arxiv2md_beta.exceptions import NetworkError
+from arxiv2md_beta.ingestion._constants import CHROME_USER_AGENT
 
 # The challenge page reloads itself after computing __zse_ck; waiting for the
 # article shell (title or body container) doubles as "reload finished" — the
@@ -25,9 +26,7 @@ Object.defineProperty(navigator, 'languages', {get: () => ['zh-CN', 'zh', 'en']}
 Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
 """
 
-_CHROME_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
-)
+_CHROME_UA = CHROME_USER_AGENT
 
 
 def render_page(url: str, *, wait_selector: str = _ZHIHU_CONTENT_SELECTOR, timeout_ms: int = 45_000) -> str:

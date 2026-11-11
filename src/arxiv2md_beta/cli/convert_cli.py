@@ -42,7 +42,7 @@ def apply_convert_cli_settings(
     include_anchors: bool | None = None,
     linked_citations: bool | None = None,
     naming_scheme: str | None = None,
-    fetch_arxiv_metadata: bool | None = False,
+    fetch_arxiv_metadata: bool | None = None,
     md_front_matter: bool | None = None,
     concurrency: int | None = None,
 ) -> ConvertCliSettings:
@@ -50,7 +50,11 @@ def apply_convert_cli_settings(
 
     Read-only: never mutates the process-global settings singleton. Returns a
     :class:`ConvertCliSettings` with every flag resolved against its settings
-    default (CLI flag > config > default).
+    default (CLI flag > config > default). ``fetch_arxiv_metadata=None``
+    follows the codebase-wide "None = follow settings" convention: the flag
+    is passed through unresolved and the ingestion layer applies
+    ``ingestion.fetch_arxiv_metadata`` (audit batch C1 — was ``False``, which
+    silently disabled the Atom API for any caller that omitted it).
     """
     s = get_settings()
     d = s.cli_defaults

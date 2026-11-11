@@ -12,7 +12,7 @@ from arxiv2md_beta.ir.blocks import (
     ListIR,
     TableIR,
 )
-from arxiv2md_beta.ir.builders._math_norm import TAG_RE
+from arxiv2md_beta.ir.builders._shared import TAG_RE
 from arxiv2md_beta.ir.document import DocumentIR, SectionIR
 from arxiv2md_beta.ir.emitters.base import IREmitter
 from arxiv2md_beta.ir.emitters.escapes import (

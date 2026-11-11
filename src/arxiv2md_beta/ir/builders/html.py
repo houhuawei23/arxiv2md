@@ -32,7 +32,6 @@ from arxiv2md_beta.ir.blocks import (
     TableIR,
 )
 from arxiv2md_beta.ir.builders._algorithm import (
-    _EQUATION_TABLE_RE,
     _PICTURE_BARE_RE,
     _PICTURE_HBOX_RE,
     _algorithm_keyword,
@@ -63,9 +62,7 @@ from arxiv2md_beta.ir.builders._algorithm import (
     _trim_inline_edges,
 )
 from arxiv2md_beta.ir.builders._display_split import split_paragraph_at_display_math
-from arxiv2md_beta.ir.builders._math_norm import (
-    TAG_RE,
-)
+from arxiv2md_beta.ir.builders._shared import TAG_RE
 from arxiv2md_beta.ir.builders.base import IRBuilder
 from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR
 from arxiv2md_beta.ir.inlines import (
@@ -838,10 +835,8 @@ class HTMLBuilder(IRBuilder):
         ``figure_caption``/``figure_caption_text`` — ar5iv puts the caption
         there, not inside ``<table><caption>``.
         """
-        classes = " ".join(css_classes(tag))
-
         # Equation tables
-        if _EQUATION_TABLE_RE.search(classes):
+        if _is_equation_table(tag):
             # Prefer LaTeX from <math> annotations; fall back to plain text
             latex = self._extract_equation_latex(tag)
             if not latex:

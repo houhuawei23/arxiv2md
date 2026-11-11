@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, cast
 
 from arxiv2md_beta.ir.assets import SvgAsset
 from arxiv2md_beta.ir.blocks import FigureIR
@@ -25,11 +25,15 @@ from arxiv2md_beta.ir.inlines import ImageRefIR
 from arxiv2md_beta.ir.transforms.section_filter import split_ir_sections
 from arxiv2md_beta.ir.visitor import iter_block_descendants, iter_inline_lists
 from arxiv2md_beta.output.markdown_postprocess import finalize_markdown
+from arxiv2md_beta.output.markdown_utils import (
+    count_sections,
+    create_sections_tree,
+    format_token_count,
+)
 from arxiv2md_beta.params import ConvertParams
+from arxiv2md_beta.query.sections import collect_sections
+from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 from arxiv2md_beta.settings import get_settings
-
-if TYPE_CHECKING:
-    from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
 
 # Top-level bullet ("- " / "* " at column 0) marks a reference entry start.
 # Continuation / wrapped lines never begin with a bullet at column 0, so this
@@ -387,17 +391,6 @@ def finalize_ingestion_output(
     export failures are logged and swallowed so they never abort an otherwise
     successful conversion (same policy the call sites previously had).
     """
-    from typing import cast
-
-    from arxiv2md_beta.output.markdown_utils import (
-        count_sections,
-        create_sections_tree,
-        format_token_count,
-    )
-    from arxiv2md_beta.query.sections import collect_sections
-    from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult
-    from arxiv2md_beta.settings import get_settings
-
     arxiv_id = ctx.arxiv_id
     version = ctx.version
     p = ctx.params

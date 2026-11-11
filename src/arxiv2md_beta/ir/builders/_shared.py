@@ -1,4 +1,4 @@
-"""Constants shared by the HTML and LaTeX builders.
+"""Constants shared across the IR layer (builders and emitters).
 
 Citation-anchor conventions (same shapes both builders must match): a
 bibliography anchor is ``#bib.bibN`` (ar5iv) and the sidecar/reference
@@ -12,3 +12,9 @@ import re
 
 BIB_REF_RE = re.compile(r"#bib\.bib(\d+)")
 REF_FRAGMENT_RE = re.compile(r"#ref-\d+")
+
+# An explicit \tag{...} inside the math body. When the emitter adds the
+# authoritative number itself, a source-carried tag would render twice
+# (audit5 G1-2): the builders strip it at build time and the Markdown
+# emitter strips defensively before adding its own.
+TAG_RE = re.compile(r"\\tag\{[^{}]*\}\s*")

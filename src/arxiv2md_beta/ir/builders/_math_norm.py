@@ -32,11 +32,38 @@ NOLINEBREAK_RE = re.compile(r"\\nolinebreak(?:\s*\[[^\]]*\])?")
 # Runs of spaces collapse to one.
 MULTI_SPACE_RE = re.compile(r" {2,}")
 
-# An explicit \tag{...} inside the math body. When the emitter adds the
-# authoritative number itself, a source-carried tag would render twice
-# (audit5 G1-2): html.py's equation-table path strips it at build time and
-# the emitter strips defensively before adding its own.
-TAG_RE = re.compile(r"\\tag\{[^{}]*\}\s*")
+# ── ar5iv/MathJax annotation artifacts (HTML builder) ─────────────────
+# Stripped by ``_normalize_math_latex`` before macro translation.
+
+# Colored-token macros (pgfstroke / xcolor), which serialize as
+#   \color[rgb]{...}\definecolor[named]{pgfstrokecolor}{rgb}{...}
+#   \pgfsys@color@rgb@stroke{...}\pgfsys@color@rgb@fill{...}
+DEFINECOLOR_RE = re.compile(r"\\definecolor(?:\[[^\]]*\])?\{[^}]*\}\{[^}]*\}\{[^}]*\}")
+COLOR_RE = re.compile(r"\\color(?:\[[^\]]*\])?\{[^}]*\}")
+PGFSYS_COLOR_RE = re.compile(r"\\pgfsys@color@[a-z@]+\{[^}]*\}\{[^}]*\}\{[^}]*\}")
+
+# Bare \displaystyle is redundant in $$ ... $$ display math.
+DISPLAYSTYLE_RE = re.compile(r"\\displaystyle\b")
+
+# MathJax line-wrap markers: a trailing '%' continues a wrapped line and
+# leaves stray fragments like '{% \bf Z}' or '% }\text{or}'.
+MATH_COMMENT_RE = re.compile(r"(?<!\\)%")
+
+# Literal newlines/tabs inside math (common inside ``\mbox{...}``) break
+# Markdown math rendering; collapse them to spaces.
+MATH_LINEBREAK_RE = re.compile(r"[\n\r\t]+")
+
+# Tidy brace-space artifacts left by '%' removal, e.g. '{ \bf Z}'.
+# Only strip when the space precedes a backslash command — a plain
+# leading space inside '\text{ ... }' / '\mbox{ ... }' is a word
+# separator and must survive (e.g. '\gamma_{k}=0\text{ if }').
+BRACE_SPACE_BEFORE_MACRO_RE = re.compile(r"\{\s+(?=\\)")
+
+# MathJax/ar5iv serializes \begin{array} (and other environments) as
+# '\begin{array}[] {cl}' — an empty optional position argument that KaTeX
+# rejects ("Unknown column alignment"). Only EMPTY '[]' is dropped; a real
+# positional arg like '\begin{array}[t]' is valid LaTeX and is kept.
+EMPTY_ENV_OPTION_RE = re.compile(r"\\begin\{([a-zA-Z*]+)\}\s*\[\s*\]\s*")
 
 # ── Math leaked into \text{...} ────────────────────────────────────────
 # Both builders must rescue math that ended up inside a text-mode

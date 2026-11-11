@@ -6,7 +6,6 @@ import asyncio
 from pathlib import Path
 
 from arxiv2md_beta.exceptions import IngestionError
-from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.schemas import IngestionMetadata, IngestionResult, LocalHtmlQuery
 from arxiv2md_beta.settings import get_settings
@@ -28,6 +27,8 @@ async def ingest_local_html(
     base_output_dir: Path,
 ) -> tuple[IngestionResult, IngestionMetadata]:
     """Process a local HTML file and convert to Markdown via the IR pipeline."""
+    from arxiv2md_beta.ingestion._builders import build_local_html_document
+
     source = params.source or query.source
 
     # Read HTML content and parse off the event loop (BS4 parse is CPU-bound).
@@ -58,43 +59,21 @@ async def ingest_local_html(
         identity=str(query.html_path.resolve()),
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
-    images_dir = paper_output_dir / images_dir_name
-    images_dir.mkdir(parents=True, exist_ok=True)
-
-    # Process associated files (bulk file copies are IO-bound: off the loop,
-    # audit5 X9)
-    if not params.no_images:
-        await asyncio.to_thread(_copy_associated_files, query.html_path, images_dir)
-
-    # Image resolver from copied files (name + stem → relative path).
-    image_stem_map: dict[str, Path] = {}
-    for img in images_dir.iterdir():
-        if img.is_file():
-            rel = Path(images_dir_name) / img.name
-            image_stem_map[img.name] = rel
-            image_stem_map[img.stem] = rel
-
     arxiv_id = query.html_path.stem
 
-    # Build IR via HTMLBuilder (consumes ParsedArxivHtml, same as the orchestrator).
-    def _build_ir() -> DocumentIR:
-        from arxiv2md_beta.ingestion._builders import build_html_document
-
-        return build_html_document(
-            parsed,
-            arxiv_id=arxiv_id,
-            image_stem_map=image_stem_map,
-            images_subdir=images_dir_name,
-            section_filter_mode=params.section_filter_mode,
-            sections=sections,
-            remove_refs=params.remove_refs,
-            paper_output_dir=paper_output_dir,
-        )
-
-    try:
-        doc = await asyncio.to_thread(_build_ir)
-    except Exception as e:
-        raise LocalHtmlIngestionError(f"Failed to build IR: {e}") from e
+    # Image copy + stem map + IR build are shared with the local-archive HTML
+    # path (ingestion.local._ingest_html_archive).
+    doc = await build_local_html_document(
+        parsed,
+        params=params,
+        arxiv_id=arxiv_id,
+        sections=sections,
+        paper_output_dir=paper_output_dir,
+        images_dir_name=images_dir_name,
+        image_sources_dir=_find_associated_files_dir(query.html_path),
+        build_error=lambda e: LocalHtmlIngestionError(f"Failed to build IR: {e}"),
+        log_copied=True,
+    )
 
     # Shared finalize tail: split Markdown emission + paper.yml + structured export.
     from arxiv2md_beta.ingestion.ir_finalize import FinalizeContext, finalize_ingestion_output
@@ -123,8 +102,8 @@ async def ingest_local_html(
     )
 
 
-def _copy_associated_files(html_path: Path, images_dir: Path) -> None:
-    """Copy associated files from the HTML file's _files directory."""
+def _find_associated_files_dir(html_path: Path) -> Path | None:
+    """Locate the ``<stem>_files`` / ``.files`` / ``_resources`` sibling directory."""
     base_name = html_path.stem
     files_dir_patterns = [
         html_path.parent / f"{base_name}_files",
@@ -132,21 +111,9 @@ def _copy_associated_files(html_path: Path, images_dir: Path) -> None:
         html_path.parent / f"{base_name}_resources",
     ]
 
-    files_dir = None
     for pattern in files_dir_patterns:
         if pattern.exists() and pattern.is_dir():
-            files_dir = pattern
-            break
+            return pattern
 
-    if not files_dir:
-        logger.debug(f"No associated files directory found for {html_path}")
-        return
-
-    from arxiv2md_beta.utils.file_copy import copy_images_flat
-
-    image_extensions = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".ico"}
-    sources = [img for ext in image_extensions for img in files_dir.rglob(f"*{ext}")]
-    copied_count = copy_images_flat(sources, images_dir)
-
-    if copied_count > 0:
-        logger.info(f"Copied {copied_count} associated file(s) from {files_dir}")
+    logger.debug(f"No associated files directory found for {html_path}")
+    return None

@@ -7,7 +7,6 @@ import re
 from datetime import datetime
 from typing import Any, cast
 
-import httpx
 from loguru import logger
 
 from arxiv2md_beta.citations.formatter import clean_citation_key_token, extract_citation_surname
@@ -212,8 +211,12 @@ async def _fetch_arxiv_metadata_impl(arxiv_id: str) -> dict[str, str | list | di
                         merged = _merge_metadata(arxiv_metadata, crossref_metadata)
                         filled = fill_arxiv_metadata_defaults(merged, base_id)
                         return await _enrich_authors_and_refresh_citation(filled, arxiv_id)
-            except (httpx.RequestError, httpx.HTTPStatusError, ValueError, TypeError) as e:
-                # Crossref failure should not break the flow
+            except (ValueError, TypeError) as e:
+                # Crossref failure should not break the flow. Transport errors
+                # are impossible here: every fetch below goes through
+                # request_with_retries / its siblings, which return None on
+                # transport failure instead of raising (network/retry.py), and
+                # crossref_api already swallows its own parse errors.
                 logger.debug(f"Failed to fetch Crossref metadata for DOI {doi}: {e}")
 
         filled = fill_arxiv_metadata_defaults(arxiv_metadata, base_id)

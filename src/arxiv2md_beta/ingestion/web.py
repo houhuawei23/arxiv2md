@@ -30,6 +30,7 @@ import yaml
 from bs4 import BeautifulSoup, Tag
 
 from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError
+from arxiv2md_beta.ingestion._constants import CHROME_USER_AGENT
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
 from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
@@ -46,9 +47,7 @@ logger = get_logger()
 
 # WeChat rejects non-browser UAs on some edges; mp.weixin.qq.com article pages
 # are public (no login), a desktop Chrome UA + empty Referer is enough.
-_CHROME_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
+_CHROME_UA = CHROME_USER_AGENT
 _DOWNLOAD_CONCURRENCY = 8
 
 _EXT_BY_WX_FMT = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "gif": "gif", "webp": "webp", "svg": "svg"}

@@ -9,6 +9,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import quote
 
 from loguru import logger
@@ -23,6 +24,9 @@ from arxiv2md_beta.utils.atomic_io import atomic_write_text_sync
 # otherwise a 429 storm or network outage would freeze every DOI lookup for a
 # full TTL (audit6 B5).
 _NOT_FOUND_404 = object()
+# Sentinel returned by _load_disk_cache for a cached negative entry —
+# distinct from None (= no usable cache entry, re-fetch).
+_CACHED_MISS = object()
 
 
 def is_arxiv_doi(doi: str) -> bool:
@@ -82,9 +86,10 @@ async def fetch_crossref_metadata(doi: str, *, use_cache: bool = True) -> dict |
     if use_cache:
         # Offloaded: a cache hit reads + parses a JSON file (sync IO).
         cached = await asyncio.to_thread(_load_disk_cache, doi_clean)
+        if cached is _CACHED_MISS:
+            return None
         if cached is not None:
-            _hit, value = cached
-            return value
+            return cast("dict[str, Any]", cached)
 
     h = get_settings().http
     # DOIs may carry '/', '#' etc.; without quoting the URL is malformed
@@ -123,11 +128,14 @@ def _crossref_cache_path(doi_clean: str) -> Path:
     return get_settings().resolved_cache_path() / "crossref" / f"{key}.json"
 
 
-def _load_disk_cache(doi_clean: str) -> tuple[bool, dict | None] | None:
+def _load_disk_cache(doi_clean: str) -> dict | None | object:
     """Look up *doi_clean* in the on-disk Crossref cache.
 
-    ``None`` = nothing usable cached; ``(True, meta)`` = hit;
-    ``(False, None)`` = cached miss (negative cache, audit5 R-12).
+    Returns a cached payload dict, the ``_CACHED_MISS`` sentinel for a
+    cached negative entry (audit5 R-12, stored as ``metadata: null``), or
+    ``None`` when nothing usable is cached (disabled TTL, absent/stale/
+    corrupt entry). The sentinel distinction matters: a cached miss must
+    short-circuit the network, while ``None`` means re-fetch.
     """
     ttl = get_settings().cache.ttl_seconds
     if ttl <= 0:
@@ -140,10 +148,10 @@ def _load_disk_cache(doi_clean: str) -> tuple[bool, dict | None] | None:
     fetched_at = payload.get("fetched_at")
     if not isinstance(fetched_at, int | float) or time.time() - fetched_at > ttl:
         return None
-    metadata = payload.get("metadata")
-    if isinstance(metadata, dict):
-        return True, metadata
-    return False, None
+    if "metadata" in payload:
+        metadata = payload["metadata"]
+        return metadata if isinstance(metadata, dict) else _CACHED_MISS
+    return None
 
 
 def _write_disk_cache(doi_clean: str, metadata: dict | None) -> None:
