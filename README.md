@@ -82,7 +82,7 @@ arxiv2md-beta convert "https://mp.weixin.qq.com/s/…" -o ./blogs
 arxiv2md-beta convert "https://zhuanlan.zhihu.com/p/…" -o ./blogs   # 需 browser extra
 arxiv2md-beta convert "https://people.idsia.ch/~juergen/….html" -o ./blogs
 
-# 批量：ids.txt 每行一个 ID/URL/本地路径（# 开头与空行忽略）
+# 批量：ids.txt 每行一个 ID/URL/本地路径（# 开头与空行忽略；行尾 ` # 注释` 会被剥离，URL 片段 `#` 不受影响）
 arxiv2md-beta batch ids.txt -o ./out --no-images --max-concurrency 2
 
 # 仅提取图片到目录（无 Markdown）

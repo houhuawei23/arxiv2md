@@ -247,6 +247,19 @@ def convert_cmd(
     _run_command(lambda: run_convert_sync(params))
 
 
+def _strip_inline_comment(line: str) -> str:
+    """Drop a trailing `` # comment`` from a batch line.
+
+    Only a ``#`` preceded by whitespace starts a comment, so URL fragments
+    (``https://page#section``) and bare ``#``-prefixed lines (full-line
+    comments, already skipped) are left intact.
+    """
+    for i, ch in enumerate(line):
+        if ch == "#" and i > 0 and line[i - 1] in " \t":
+            return line[:i].rstrip()
+    return line
+
+
 @app.command("batch")
 def batch_cmd(
     input_file: Path = typer.Argument(
@@ -256,7 +269,8 @@ def batch_cmd(
         readable=True,
         help=(
             "Text file: one INPUT per line (arXiv ID, URL, local archive, or local HTML"
-            " file). Lines starting with # are ignored."
+            " file). Lines starting with # are ignored; a trailing"
+            " ' # comment' on a line is stripped."
         ),
     ),
     parser: str | None = PARSER_OPT,
@@ -345,7 +359,7 @@ def batch_cmd(
         md_front_matter=cli.md_front_matter,
         no_progress=cli.no_progress,
     )
-    lines = input_file.read_text(encoding="utf-8").splitlines()
+    lines = [_strip_inline_comment(line) for line in input_file.read_text(encoding="utf-8").splitlines()]
     results = _run_command(
         lambda: run_batch_sync(
             lines,

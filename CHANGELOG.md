@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-11-16
+
+### Added（batch 清单支持行内注释）
+
+- `batch` 输入文件每行支持行尾 ` # 注释`（`#` 前须有空白字符才会被剥离，URL fragment 与整行 `#` 注释不受影响）；便于清单带 ref 编号/标题备注，`ids.txt` 无需再为行内注释预清洗。
+
 ## [0.16.0] - 2026-11-11
 
 ### Changed（顶层小包按领域溶解——schemas/、query/、settings/ 消失，images 拍平）

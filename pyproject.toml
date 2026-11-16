@@ -3,7 +3,7 @@ name = "arxiv2md-beta"
 # Version single-sourcing (audit5 T-6, uv_build migration): declared once here
 # (uv_build rejects dynamic version) and resolved at runtime via
 # importlib.metadata in arxiv2md_beta/__init__.py.
-version = "0.16.0"
+version = "0.16.1"
 description = "Convert arXiv papers to Markdown with image support. Supports both HTML and LaTeX parsing modes."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { text = "MIT" }
