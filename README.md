@@ -110,6 +110,7 @@ arxiv2md-beta bibtex 2501.11120 -o refs.bib
 |------|------|--------|
 | `INPUT` | arXiv ID、URL、本地归档路径、本地 HTML 文件或 Web 文章 URL | - |
 | `--parser` | 解析模式：`html` 或 `latex` | 配置中 `cli_defaults.parser` |
+| `--html-incomplete` | 检测到 HTML 渲染不完整时的策略：`warn`（日志 + Summary 提示改用 `--parser latex`）、`fallback`（自动改用 TeX 源重转）、`ignore`（静默）；仅 HTML 模式 | 配置中 `cli_defaults.incomplete_html`（`warn`） |
 | `--output`, `-o` | 输出根目录 | 配置中 `cli_defaults.output_dir` |
 | `--no-images` | 不下载/插入图片（仅 HTML 模式） | False |
 | `--remove-refs` | 移除参考文献 | False |
@@ -187,6 +188,7 @@ arxiv2md-beta convert 2501.14622 --structured-output all --emit-graph-csv -o ./o
 
 - **幂等 / 断点续传**：转换前扫描输出目录下 `.arxiv2md-paper` 标记，同一论文（identity = 含版本号的 arXiv ID）已有完成转换（含非空 Markdown）则跳过；重跑同一 `batch` 清单即断点续传。`--force` 忽略。
 - **stub 质量门**：写 `paper.md` 前校验字节数（`output.stub_min_bytes`，默认 5000）与 token 数（`output.stub_min_tokens`，默认 1000），不达标抛 `EmptyContentError`（退出码 5），`--allow-stub` 放行。
+- **HTML 渲染不完整检测**：stub 门只查长度，查不出「长但半截」的 HTML（arXiv LaTeXML 遇自定义 `tcolorbox`/`\newtcbox` 宏会在中途停止，正文泄漏原始 TeX 宏）。解析时识别该签名，按 `--html-incomplete` 策略处理：`warn`（默认，日志与 Summary 提示 `arxiv2md-beta convert <id> --parser latex`）、`fallback`（自动改用 TeX 源重转，manifest 记 `parser: latex`）、`ignore`（静默）。退出码不受影响。
 - **TeX 失败 PDF 兜底**（`--parser latex`）：TeX 源损坏/缺失时自动下载 arXiv PDF 到输出目录并提示 mineru-parse 命令，退出码 7（`PdfFallbackCompleted`）；不写 Markdown。
 
 ### 退出码
@@ -312,7 +314,7 @@ doc2 = DocumentIR.model_validate_json(json_str)
 
 ## 项目结构
 
-完整模块地图（每个文件一行职责说明）见 [`AGENTS.md`](AGENTS.md)；分层设计与数据流见 [`docs/architecture.md`](docs/architecture.md)。概览：
+分层设计与数据流见 [`docs/architecture.md`](docs/architecture.md)；完整逐文件模块地图见本节末尾。概览：
 
 ```
 arxiv2md-beta/
@@ -335,6 +337,130 @@ arxiv2md-beta/
 
 包间依赖沿数据流单向（无环）：`cli → ingestion/web → {network → sources → ir → output}`。
 
+### 完整模块地图（逐文件）
+
+```
+src/arxiv2md_beta/
+├── __init__.py            # 包初始化（__version__ 经 importlib.metadata 解析）
+├── __main__.py            # python -m 入口，转调 cli.main
+├── exceptions.py          # 类型化异常 + 稳定退出码（1–8, 130）
+├── contracts.py           # 跨层契约：ParsedArxivHtml / SectionNode / TexSourceInfo
+├── params.py              # ConvertParams（CLI 与 ingestion 共享，避免 ingestion→cli 依赖倒置）
+│
+├── cli/                   # 入口层（Typer；只做参数解析与编排调用，业务在 runner）
+│   ├── app.py             # 命令注册：convert / batch / paper-yml / images / bibtex / search / config；统一错误守卫
+│   ├── options.py         # convert/batch 共享的 Typer 选项注解
+│   ├── convert_cli.py     # convert 命令参数处理
+│   ├── search_cmd.py      # search 子命令（arXiv 检索）
+│   ├── config_cmd.py      # config show / validate / init
+│   ├── params.py          # ImagesParams / BibtexParams / PaperYmlParams（ConvertParams 在包根 params.py）
+│   ├── output_finalize.py # 输出收尾 CLI 层：结果 JSON 行 + 摘要打印 + finalize_convert_output
+│   └── runner/            # 各命令的 asyncio 业务流（convert / batch / images / paper_yml / bibtex）
+│
+├── network/               # 取源层：HTTP 与远端 API（统一重试原语在 retry.py）
+│   ├── http.py            # 共享 httpx.AsyncClient 单例（跨 event loop 重建、优雅关闭）
+│   ├── retry.py           # request_with_retries（not_found 哨兵）/ strict_http_retry_loop / 指数退避
+│   ├── download.py        # 唯一下载原语：状态分类 / 流式 .part 缓存 / TTL 缓存 / 镜像回退
+│   ├── fetch.py           # ar5iv/arXiv HTML 抓取
+│   ├── mirror.py          # export.arxiv.org 镜像 URL
+│   ├── arxiv_api.py       # Atom API 元数据（含 Atom-feed BibTeX 生成，surname 工具来自 utils.text）
+│   ├── arxiv_search.py    # search 子命令查询
+│   ├── arxiv_abs_html.py  # abs 页抓取（作者提示）
+│   ├── crossref_api.py    # DOI 富化（正负双缓存磁盘 + TTL；瞬时失败不缓存）
+│   ├── openalex_api.py    # OpenAlex 机构查询
+│   └── author_enrichment.py   # abs 提示 + OpenAlex 机构补全合并
+│
+├── sources/               # ★ 源适配层：格式感知解析 → 契约对象（network 之后、ir 之前）
+│   ├── html/              # arXiv/ar5iv HTML 解析
+│   │   ├── parser.py      #   BeautifulSoup → ParsedArxivHtml（契约在 contracts.py）
+│   │   ├── authors.py     #   作者-单位抽取（五种策略 + 启发式关键词表）
+│   │   ├── degraded.py    #   退化 LaTeXML 输出的文档根/标题/摘要恢复启发式
+│   │   └── svg_repair.py  #   SVG 修复
+│   └── latex/             # TeX 源处理
+│       ├── tex_source.py  #   TeX 源下载 / 缓存 / 归档解压（staging swap；契约 TexSourceInfo）
+│       ├── includes.py    #   \input/\include/\lstinputlisting 递归展开（循环引用/缺失文件处理）
+│       ├── author_affiliations.py # TeX 作者-单位解析（排除标题/机构区 logo）
+│       └── enrichment.py  #   TeX 机构富化编排（settings 门 + 下载 + 合并；convert 与 paper-yml 共用）
+│
+├── ir/                    # ★ IR 中间表示（三层架构，统一公开 API 在 __init__.py）
+│   ├── core.py            # IRNode / InlineIR / BlockIR 基类（extra="forbid" 单点配置）
+│   ├── document.py        # DocumentIR / SectionIR / PaperMetadata / AuthorIR / FootnoteIR
+│   ├── blocks.py          # 11 种块节点 + BlockUnion
+│   ├── inlines.py         # 9 种行内节点 + InlineUnion + inlines_to_plain_text
+│   ├── assets.py          # ImageAsset / SvgAsset / OtherAsset
+│   ├── visitor.py         # walk() / IRVisitor / NodeCounter 等（_CHILD_SPECS 有守护测试）
+│   ├── builders/          # 前端桥：sources 契约对象 → DocumentIR（唯一允许接触格式的 ir 成员）
+│   │   ├── html.py        #   HTMLBuilder（消费 ParsedArxivHtml，内部调 sources.html.parser）
+│   │   ├── latex.py       #   LaTeXBuilder（pypandoc → Pandoc AST → IR）
+│   │   ├── base.py        #   IRBuilder 抽象基类
+│   │   ├── _algorithm.py  #   算法伪代码抽取纯函数（keyword / 嵌套分组）
+│   │   ├── _display_split.py  # 段落在 display-math 处拆分（双 builder 共享）
+│   │   ├── _html_extract.py   # HTML 通用抽取纯函数（math / table / listing）
+│   │   ├── _math_norm.py  #   math LaTeX 规范化正则
+│   │   ├── _shared.py     #   builder 间共享正则/常量（bib-ref 等）
+│   │   └── _table_spans.py#   表格 span 处理
+│   ├── transforms/        # 中端：DocumentIR → DocumentIR（就地变异，每文档跑一次）
+│   │   ├── pipeline.py    #   build_default_pipeline：唯一管线工厂（顺序敏感，见架构文档）
+│   │   ├── numbering.py   #   SectionNumberingPass（latex 节号）+ NumberingPass（编号+锚点+链接重定向，单一来源）
+│   │   ├── section_filter.py  # SectionFilterPass + split_ir_sections（main/refs/appendix 三分）
+│   │   ├── figure_reorder.py  # 图移到首次引用处（caption 模式 + LaTeX \ref）
+│   │   ├── _anchors.py    #   slugify / unique_slug
+│   │   └── base.py        #   IRPass / PassPipeline
+│   ├── emitters/          # 后端：DocumentIR → 目标格式（未知类型 raise，不静默丢）
+│   │   ├── markdown.py    #   MarkdownEmitter（linked_citations / remove_inline_citations / 脚注文末定义）
+│   │   ├── json_emitter.py#   JsonEmitter → paper.{meta,document,assets,graph}.json
+│   │   ├── escapes.py     #   Markdown 转义共享
+│   │   └── base.py        #   IREmitter 抽象基类
+│   └── resolvers.py       # ImageResolver：构建期图片路径多策略回退（exact→stem→index→path_map）
+│
+├── ingestion/             # ★ 论文编排层（四路论文输入统一 (params, query, sections, dir) 签名）
+│   ├── __init__.py        # 导出 ingest_paper（= 远程 LaTeX 入口；HTML 用 Orchestrator）
+│   ├── query.py           # 输入语义：ArxivQuery / LocalArchiveQuery / LocalHtmlQuery 模型 + parse_arxiv_input 等解析 + collect_sections
+│   ├── results.py         # IngestionResult / IngestionMetadata（编排层输出契约）
+│   ├── orchestrator.py    # IngestionOrchestrator：远程 HTML 三阶段 run()，CPU 步骤 to_thread 卸载
+│   ├── latex.py           # 远程 LaTeX 流程（ingest_paper）
+│   ├── local.py           # 本地 TeX/HTML 归档（自动探测）
+│   ├── local_html.py      # 本地 HTML 文件
+│   ├── build/             # 共享构建原语
+│   │   ├── builders.py    #   build_html_document / build_latex_document（四路共享的 Builder+管线调用）
+│   │   └── files.py       #   统一图片复制
+│   └── finalize/          # 共享收尾
+│       ├── finalize.py    #   ir 尾部：emit_split_markdown + run_structured_export → IngestionMetadata
+│       └── persist.py     #   落盘业务层：质量门/命名/写盘/PDF/manifest（含 pdf_fallback_output）
+│
+├── web/                   # ★ Web 文章旁路（微信/知乎/通用博客；独立于论文 IR 管线）
+│   ├── ingest.py          # ingest_web_article → <slug>/index.md（trafilatura / 专用抽取器）
+│   ├── urls.py            # Web URL 判别与 WebQuery 解析（wechat / zhihu / webpage）
+│   ├── browser.py         # Playwright 无头渲染（channel="chrome"，知乎 403 降级）
+│   └── constants.py       # CHROME_USER_AGENT 单一来源
+│
+├── images.py              # 图片处理：process_images_async（唯一入口）：下载 / PDF→PNG(进程池) / TikZ / EPS（images 子命令流程在 cli/runner/images.py）
+│
+├── output/                # ★ 输出层（后处理单次单层）
+│   ├── layout.py          # 三种命名方案（arxiv-ym / paper-pipeline / classic）
+│   ├── manifest.py        # paper.manifest.json + download_manifest.json（原子重写）
+│   ├── quality_gate.py    # stub 质量门（字节数 + token 数）
+│   ├── markdown/          # Markdown 渲染辅助
+│   │   ├── postprocess.py #   finalize_markdown：唯一后处理（emit 后单次应用）
+│   │   ├── utils.py       #   Markdown 工具
+│   │   └── front_matter.py#   paper.md 扁平 YAML front matter
+│   └── metadata/          # 元数据 sidecar
+│       ├── paper_yml.py   #   paper.yml v2 生成/深度合并/迁移
+│       └── paper_yml_path.py  # paper.yml 路径解析
+│
+├── citations/             # bibtex 子命令专用旁路（不接入 convert 主流程）
+│   ├── models.py / resolver.py / formatter.py / html_parser.py
+│
+├── config/                # ★ 配置层：YAML 数据与加载器/schema 同处一包
+│   ├── default_config.yml #   打包默认配置（uv_build 自动收进 wheel）
+│   ├── environments/      #   环境 profile（development / production / test）
+│   ├── loader.py          #   深度合并链（手写 deep_merge，列表替换）+ 环境变量叠加
+│   └── schema.py          #   12 个配置 section 的 Pydantic 模型
+│
+└── utils/                 # 基础工具：logging_config、progress、performance(timed_operation)、
+                           # text(姓名匹配/去重/括号配平/citation 姓氏提取)、atomic_io、concurrency、arxiv_ids 等
+```
+
 ## 测试
 
 ```bash
@@ -356,7 +482,8 @@ uv run pytest tests/ir/          # 仅 IR 系统测试
 
 | 文档 | 内容 |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | 开发者指南：模块地图、开发流程、测试与门禁 |
+| [`AGENTS.md`](AGENTS.md) | AI 协作入口：目录指针、硬性规则与验证命令 |
+| [`CONVENTIONS.md`](CONVENTIONS.md) | 规则与不变式的唯一权威源（冲突以它为准） |
 | [`docs/architecture.md`](docs/architecture.md) | 架构设计：分层、五条输入路径、IR 三层、异常体系、技术债 |
 | [`docs/metadata.md`](docs/metadata.md) | 元数据参考：数据源、合并流程、paper.yml v2、front matter |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | 运维手册：uv tool 用户级安装、例行升级、排障 |
