@@ -34,23 +34,63 @@ _HEADING_RE = re.compile(r"^h[1-6]$")
 _CAPTION_RE = re.compile(r"^(?:figure|table|listing)\s+\d+", re.I)
 
 
-def _extract_front_matter_html(soup: BeautifulSoup, document_root: Tag) -> str | None:
-    """Extract HTML between abstract and first section (e.g. title-block figures)."""
-    abstract = soup.find(class_=re.compile(r"ltx_abstract"))
-    if abstract is None:
-        # Degraded LaTeXML output: title-block figures follow the plain
-        # abstract paragraph instead of an ltx_abstract div.
-        abstract = _find_degraded_abstract_para(document_root)
-    first_section = document_root.find("section", class_=re.compile(r"ltx_section"))
-    if not abstract or not first_section:
+def _find_abstract_div(soup: BeautifulSoup) -> Tag | None:
+    """Return the *populated* ``.ltx_abstract`` div, not just the first one.
+
+    LaTeXML sometimes emits an empty ``abstract1`` (heading only) followed by
+    the real ``abstract2`` carrying the body — arXiv 2611.23068 is one such
+    paper. ``soup.find`` on the class returned the empty div and silently
+    dropped the whole abstract, so all abstract consumers share this selector.
+    """
+    candidates = [t for t in soup.find_all(class_=re.compile(r"ltx_abstract")) if isinstance(t, Tag)]
+    if not candidates:
         return None
+    for div in candidates:
+        text = re.sub(r"^abstract\b[\s:.-]*", "", div.get_text(" ", strip=True), count=1, flags=re.I)
+        if text.strip():
+            return div
+    return candidates[0]
+
+
+def _extract_front_matter_html(soup: BeautifulSoup, document_root: Tag) -> str | None:
+    """Extract HTML before the first section (e.g. title-block figures).
+
+    The abstract normally anchors the scan, but degraded LaTeXML builds take
+    the "poster" route: the abstract lives inside a title-page SVG and there
+    is no ``.ltx_abstract`` at all (arXiv 2609.06396). In that case anchor at
+    the document root and keep only figure/picture paragraphs — arbitrary
+    title/author paragraphs must not be duplicated into the output.
+    """
+    # Anchor at the *earliest* abstract tag so title-page figures placed
+    # between an empty abstract1 and a populated abstract2 are not skipped;
+    # abstract *content* still comes from the populated div.
+    first_abstract = soup.find(class_=re.compile(r"ltx_abstract"))
+    anchor = first_abstract or _find_degraded_abstract_para(document_root)
+    first_section = document_root.find("section", class_=re.compile(r"ltx_section"))
+    if not first_section:
+        return None
+    siblings = anchor.find_next_siblings() if anchor is not None else document_root.children
     parts: list[str] = []
-    for sib in abstract.find_next_siblings():
-        if isinstance(sib, Tag) and sib.name == "section":
+    for sib in siblings:
+        if not isinstance(sib, Tag):
+            continue
+        # ``first_section`` need not be a direct child of the root (degraded
+        # builds wrap sections in a div); identity/parent checks stop the scan
+        # in both shapes instead of swallowing the whole article.
+        if sib is first_section or sib.name == "section" or first_section in sib.descendants:
             break
-        if isinstance(sib, Tag) and (
-            "ltx_figure" in str(sib) or "ltx_para" in str(sib) or "ltx_logical-block" in " ".join(css_classes(sib))
-        ):
+        classes = css_classes(sib)
+        picture_para = any(
+            "ltx_picture" in (svg.get("class") or []) and svg.find_parent("svg") is None for svg in sib.find_all("svg")
+        )
+        if first_abstract is not None:
+            # Normal papers keep the original permissive front-matter scan.
+            if "ltx_figure" in str(sib) or "ltx_logical-block" in classes or "ltx_para" in classes:
+                parts.append(str(sib))
+        elif (sib.name == "figure" and "ltx_figure" in classes) or "ltx_logical-block" in classes:
+            parts.append(str(sib))
+        elif "ltx_para" in classes and picture_para:
+            # No abstract anchor: only picture paragraphs, never title/authors.
             parts.append(str(sib))
     return "\n".join(parts) if parts else None
 
@@ -154,7 +194,7 @@ def _title_matches_a_caption(soup: BeautifulSoup, text: str) -> bool:
 
 
 def _extract_abstract(soup: BeautifulSoup) -> str | None:
-    abstract = soup.find(class_=re.compile(r"ltx_abstract"))
+    abstract = _find_abstract_div(soup)
     if not abstract:
         # Degraded LaTeXML output: the abstract is a plain long paragraph
         # before the first section.
@@ -175,7 +215,7 @@ def _extract_abstract_html(soup: BeautifulSoup) -> str | None:
     Returns the HTML content of the abstract div (excluding the div itself),
     or None if no abstract found. This allows processing figures inside the abstract.
     """
-    abstract = soup.find(class_=re.compile(r"ltx_abstract"))
+    abstract = _find_abstract_div(soup)
     if not abstract:
         degraded = _find_degraded_abstract_para(_find_document_root(soup))
         if degraded is None:

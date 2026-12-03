@@ -117,6 +117,10 @@ class HTMLBuilder(IRBuilder):
         # Inline <svg> figures collected during build; persisted by the
         # ingestion layer (builder performs no file I/O).
         self._svg_assets: list[SvgAsset] = []
+        # Picture SVGs consumed while pairing a caption-only figure with its
+        # sibling graphic (set of Tag identities); the generic top-level SVG
+        # branch must not emit them a second time.
+        self._consumed_svg_ids: set[int] = set()
         # _get_text re-serializes + re-parses a tag (expensive); cache per
         # fragment — tags are not mutated during a fragment build. Keyed by
         # the Tag object itself (identity hash), which also pins the tag so
@@ -299,6 +303,14 @@ class HTMLBuilder(IRBuilder):
                 items=items,
             )
 
+        # LaTeXML description lists (``\begin{description}``) have no Markdown
+        # analogue. Without an explicit branch they hit the RawBlockIR fallback
+        # below and leak the whole ``<dl>...</dl>`` into paper.md (arXiv
+        # 2602.14778). Render each ``<dt>`` as a bold term followed by its
+        # ``<dd>`` definition, which maps cleanly onto the list emitter.
+        if tag_name == "dl":
+            return self._build_description_list(tag)
+
         # ar5iv equation tables rendered as <span class="ltx_equation ltx_eqn_table">
         if tag_name in ("span", "div") and _is_equation_table(tag):
             latex = self._extract_equation_latex(tag)
@@ -373,8 +385,19 @@ class HTMLBuilder(IRBuilder):
         if tag_name == "hr":
             return RuleIR()
 
-        # Skip SVG elements (usually decorative/typographic renderings)
+        # Picture SVGs are real figures even when they sit outside a
+        # ``<figure>`` (LaTeXML emits title-page/teaser diagrams as
+        # ``div.ltx_para > ... > svg.ltx_picture``, e.g. arXiv 2609.06396
+        # Figures 1–2). Register them like figure-embedded SVGs instead of
+        # silently dropping them. Nested/decorative SVGs stay skipped.
         if tag_name == "svg":
+            if id(tag) in self._consumed_svg_ids or self._claimed_by_caption_only_figure(tag):
+                return None
+            if "ltx_picture" in classes and tag.find_parent("svg") is None:
+                return FigureIR(
+                    images=[ImageRefIR(src=self._register_svg_asset(tag), alt="")],
+                    label=attr_optional(tag, "id"),
+                )
             return None
 
         # Line breaks at block level are layout noise; ignore them.
@@ -674,6 +697,61 @@ class HTMLBuilder(IRBuilder):
 
     # ── Complex block builders ─────────────────────────────────────────
 
+    def _claimed_by_caption_only_figure(self, svg: Tag) -> bool:
+        """True when a neighbouring caption-only figure will register *svg*.
+
+        Children are processed in document order, so a picture SVG preceding
+        its figure would otherwise be emitted as its own (uncaptioned) figure
+        before ``_build_figure`` gets the chance to pair them.
+        """
+        # The SVG may be nested in div.ltx_para > span wrappers while the
+        # figure is a sibling of that outer div — walk the ancestor chain too.
+        anchors: list[Tag] = []
+        current: Tag | None = svg
+        while isinstance(current, Tag):
+            anchors.append(current)
+            current = current.parent if isinstance(current.parent, Tag) else None
+        for anchor in anchors:
+            for direction in ("previous", "next"):
+                sibling = anchor.previous_sibling if direction == "previous" else anchor.next_sibling
+                while sibling is not None:
+                    if isinstance(sibling, Tag) and sibling.name == "figure":
+                        classes = set(css_classes(sibling))
+                        if (
+                            "ltx_table" not in classes
+                            and sibling.find("figcaption") is not None
+                            and not sibling.find_all(["img", "svg", "object"])
+                            and self._sibling_picture_svg(sibling) is svg
+                        ):
+                            return True
+                    sibling = sibling.previous_sibling if direction == "previous" else sibling.next_sibling
+        return False
+
+    @staticmethod
+    def _sibling_picture_svg(tag: Tag) -> Tag | None:
+        """Find a top-level ``svg.ltx_picture`` beside a caption-only figure.
+
+        LaTeXML may place the graphic in a sibling ``div.ltx_para`` either
+        before or after the ``<figure>`` that carries the caption (arXiv
+        2609.06396 uses the preceding paragraph for both title-page figures).
+        """
+
+        def picture_in(sibling: Tag) -> Tag | None:
+            for svg in sibling.find_all("svg", class_=re.compile(r"ltx_picture")):
+                if svg.find_parent("svg") is None:
+                    return svg
+            return None
+
+        for direction in ("previous", "next"):
+            sibling = tag.previous_sibling if direction == "previous" else tag.next_sibling
+            while sibling is not None:
+                if isinstance(sibling, Tag):
+                    found = picture_in(sibling)
+                    if found is not None:
+                        return found
+                sibling = sibling.previous_sibling if direction == "previous" else sibling.next_sibling
+        return None
+
     def _build_figure(self, tag: Tag) -> BlockUnion | None:
         """Build a FigureIR or AlgorithmIR from a <figure> tag."""
         tag_classes = " ".join(css_classes(tag))
@@ -747,8 +825,27 @@ class HTMLBuilder(IRBuilder):
         # <figure class="ltx_table"> with no <table> and no <img>. With nothing
         # to show, emitting only the caption produces a misleading orphan
         # "> Table N: ..." block; skip it (the rendered table lives in the PDF).
+        # Real figures with only a caption are different: LaTeXML emits the
+        # graphic as a sibling top-level picture SVG (arXiv 2609.06396 Figures
+        # 1–2). Pair it here so caption and image stay one FigureIR — emitting
+        # the caption as a standalone blockquote would orphan it and detach it
+        # from the image during figure reordering. Without a sibling graphic,
+        # keep the old "no orphan caption" behavior.
         if not imgs:
-            return None
+            if "ltx_table" in tag_classes:
+                return None
+            svg = self._sibling_picture_svg(tag)
+            if svg is None:
+                return None
+            src = self._register_svg_asset(svg)
+            self._consumed_svg_ids.add(id(svg))
+            return FigureIR(
+                images=[ImageRefIR(src=src, alt="")],
+                caption=caption,
+                figure_id=fig_id,
+                anchor=fig_id,
+                label=tag_id,
+            )
 
         # Preserve table-layout figures: ar5iv encodes multi-row panel grids
         # (e.g. a 4x4 toy-experiment figure) as an inner <table> with one
@@ -868,10 +965,12 @@ class HTMLBuilder(IRBuilder):
 
         Single entry for every svg→image conversion (audit5 G2-4): bumps the
         svg counter, carries the raw markup in a SvgAsset, and returns the
-        ``<images_subdir>/figure-N.svg`` path the ingestion layer will write.
+        ``<images_subdir>/svg-figure-N.svg`` path the ingestion layer will
+        write. The dedicated ``svg-`` prefix keeps the rasterized PNG from
+        clobbering publisher images that already use ``figure-N.png`` names.
         """
         self._svg_counter += 1
-        svg_src = f"{self._images_subdir}/figure-{self._svg_counter}.svg"
+        svg_src = f"{self._images_subdir}/svg-figure-{self._svg_counter}.svg"
         self._svg_assets.append(SvgAsset(path=svg_src, content=str(svg)))
         return svg_src
 
@@ -975,6 +1074,34 @@ class HTMLBuilder(IRBuilder):
                 if segment:
                     steps.append(ParagraphIR(inlines=segment))
         return steps
+
+    def _build_description_list(self, tag: Tag) -> ListIR:
+        """Build a ``ListIR`` from a LaTeXML ``<dl>`` description list.
+
+        Each ``<dt>`` starts an item (rendered as a bold term); the following
+        ``<dd>`` becomes the item's definition paragraph. This keeps the
+        structure instead of leaking the raw HTML into the Markdown.
+        """
+        items: list[list[BlockUnion]] = []
+        for child in tag.children:
+            if not isinstance(child, Tag):
+                continue
+            if child.name == "dt":
+                inlines = self._tag_to_inlines(child)
+                if inlines:
+                    items.append([ParagraphIR(inlines=[EmphasisIR(style="bold", inlines=inlines)])])
+            elif child.name == "dd":
+                # The definition wraps paragraphs/math in <div>/<p> — go
+                # through the block path so those become IR instead of raw
+                # HTML inside the list item.
+                blocks = self._children_to_blocks(child.children)
+                if not blocks:
+                    continue
+                if items:
+                    items[-1].extend(blocks)
+                else:
+                    items.append(blocks)
+        return ListIR(items=items)
 
     def _build_list_items(self, tag: Tag) -> list[list[BlockUnion]]:
         """Build list items from a <ul> or <ol> tag."""

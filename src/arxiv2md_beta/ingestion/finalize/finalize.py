@@ -21,12 +21,10 @@ from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.ingestion.query import collect_sections
 from arxiv2md_beta.ingestion.results import IngestionMetadata, IngestionResult
 from arxiv2md_beta.ir.assets import SvgAsset
-from arxiv2md_beta.ir.blocks import FigureIR
 from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
 from arxiv2md_beta.ir.inlines import ImageRefIR
 from arxiv2md_beta.ir.transforms.section_filter import split_ir_sections
-from arxiv2md_beta.ir.visitor import iter_block_descendants, iter_inline_lists
 from arxiv2md_beta.output.markdown.postprocess import finalize_markdown
 from arxiv2md_beta.output.markdown.utils import (
     count_sections,
@@ -254,21 +252,22 @@ def _rasterize_svg_cairo(svg_content: str, png_path: Path, scale: float) -> bool
 
 
 def _repoint_svg_srcs(doc: DocumentIR, old_src: str, new_src: str) -> None:
-    """Rewrite every ``ImageRefIR`` pointing at *old_src* to *new_src*."""
+    """Rewrite every ``ImageRefIR`` pointing at *old_src* to *new_src*.
 
-    def walk_sections(sections):
-        for sec in sections:
-            yield from sec.blocks
-            yield from iter_block_descendants(sec)
-            yield from walk_sections(sec.children or [])
+    The SVG may live anywhere in the document — a section figure, the abstract,
+    or the title-page front matter (arXiv 2611.22299 puts its teaser figure
+    there). Walking only ``doc.sections``/``FigureIR`` left those Markdown refs
+    pointing at the un-rasterized ``.svg`` while the PNG sat unused on disk.
+    A single visitor sweep over the whole IR tree has no such blind spot.
+    """
+    from arxiv2md_beta.ir.visitor import IRVisitor, walk
 
-    for blk in walk_sections(doc.sections):
-        if not isinstance(blk, FigureIR):
-            continue
-        for inline_list in iter_inline_lists(blk):
-            for il in inline_list:
-                if isinstance(il, ImageRefIR) and il.src == old_src:
-                    il.src = new_src
+    class _Repoint(IRVisitor):
+        def visit_image_ref(self, node: ImageRefIR) -> None:
+            if node.src == old_src:
+                node.src = new_src
+
+    walk(doc, _Repoint())
 
 
 @dataclass

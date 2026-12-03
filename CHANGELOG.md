@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed（4 篇论文实测：摘要丢失、SVG 不落图、描述列表裸 HTML）
+
+- **SVG 重指向覆盖整篇文档**：`ingestion/finalize/finalize.py` 的 `_repoint_svg_srcs` 原来只遍历 `doc.sections` 的 `FigureIR`，题头/摘要中的 SVG 栅格化后 Markdown 仍指向不存在的 `.svg`（2611.22299v1 触发 `missing_image` 告警）。改为全树 visitor 扫描，与资产位置无关。
+- **SVG 资产独立命名（用户可见输出路径变化）**：`ir/builders/html.py::_register_svg_asset` 改用 `images/svg-figure-N.svg`，栅格化产物为 `images/svg-figure-N.png`（原 `figure-N.svg` / `figure-N.png` 与 TeX 派生图同名，存在覆盖风险）。已有产物中的 `figure-N.png` 不会自动迁移，需重转或按新路径更新引用。
+- **题头图不再丢**：2609.06396v2 的摘要被嵌进题头 SVG，既无 `.ltx_abstract` 也无降级摘要段落，导致 front matter 整段未提取、Figure 1/2 连图带注消失。`sources/html/parser.py` 的 `_extract_front_matter_html` 在无摘要锚点时改以文档根为起点，仅收 figure 与含 SVG 的段落，并在首个 section 被 div 包裹时正确终止；`HTMLBuilder` 将 `<figure>` 外的 `svg.ltx_picture` 注册为图，并把 caption-only figure 与相邻（前/后）题头 SVG 配对成**一个** `FigureIR`（避免孤儿图注与图文分离，双重注册已由兄弟认领检查消除）。实测 4 → 13 个 SVG 落盘，Figure 1/2 图注与图同时恢复。
+- **双摘要 div 选错**：2611.23068v1 的 HTML 有空的 `abstract1` 与有正文的 `abstract2`，`soup.find` 取到空 div 使 `## Abstract` 整段丢失。新增 `_find_abstract_div` 供三处摘要消费者共用，选可见文本非空者。
+- **描述列表裸 HTML**：2602.14778v3 的 `<dl>/<dd>` 落进 `RawBlockIR`，整段 `<dl class="ltx_description">` 泄漏到 `paper.md`；`HTMLBuilder` 新增 `_build_description_list`，`<dd>` 走块级递归转换，实测裸标签清零（仅保留刻意的多图 strip HTML）。
+- **Atom 摘要 LaTeX 宏泄漏**：2611.41696v1 的 HTML 无摘要时回退到 API summary，`\emph{}` / `{\em}` / `~` 原样进 Markdown。新增 `utils/latex_inline.py` 在回退点做行内宏转换：数学段用占位符保护（宏参数内含 `$...$` 时括号仍平衡）、转义 `\$` 不再误判为数学。
+- **遍历加固**：`ir/visitor.py` 把 `footnotes` / `FootnoteIR.blocks` 纳入子节点表，使全树重指向不遗漏脚注中的图片。
+- 新增回归：`tests/test_html_abstract_selection.py`、`tests/test_latex_inline.py`，以及 `test_html_builder.py` / `test_orchestrator_run.py` 中 10 个用例；全量 1009 passed / 3 skipped，ruff + mypy 绿。四篇论文重转实测无 `missing_image` 告警。
+
 ### Added（HTML 渲染不完整检测 + LaTeX 回退提示）
 
 - 新增 `sources/html/completeness.py`：解析时检测 arXiv LaTeXML 的**静默截断**签名（正文泄漏 `\newtcbox` / `\definecolor` / `\newcolumntype` 等原始 TeX 宏 + 节数异常少）。此前 stub 质量门只看字节/token 数，截断但页数不少的 HTML 会以 `status: ok` 写出半截 `paper.md`（实测 47 页论文停在 §5.1）。

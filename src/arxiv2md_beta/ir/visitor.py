@@ -53,6 +53,7 @@ _CHILD_SPECS: dict[str, list[tuple[str, str]]] = {
     "figure": [("caption", "inline"), ("images", "inline"), ("grid", "inline_list_list")],
     "table": [("headers", "inline_list"), ("rows", "inline_list_list"), ("caption", "inline")],
     "algorithm": [("steps", "block"), ("caption", "inline")],
+    "footnote": [("blocks", "block")],
     # Document level
     "section": [("blocks", "block"), ("children", "section")],
     "metadata": [("authors", "author")],
@@ -60,6 +61,7 @@ _CHILD_SPECS: dict[str, list[tuple[str, str]]] = {
         ("abstract", "block"),
         ("front_matter", "block"),
         ("sections", "section"),
+        ("footnotes", "block"),
         ("assets", "asset"),
         ("metadata", "object"),
     ],

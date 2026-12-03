@@ -81,6 +81,33 @@ async def test_run_happy_path(tmp_path, monkeypatch, sample_html) -> None:
 
 
 @pytest.mark.asyncio
+async def test_api_summary_fallback_renders_inline_latex(tmp_path, monkeypatch) -> None:
+    """A degraded HTML build falls back to the Atom summary, which may carry macros."""
+    _mock_html(monkeypatch, SAMPLE)
+    _mock_no_tex(monkeypatch)
+
+    async def fake_api(arxiv_id: str) -> dict:
+        return {
+            "summary": (
+                r"We introduce \emph{Platonic Reasoning}, the {\em anchor}, and Gemma~4. "
+                r"Math $x\sim y$ stays."
+            )
+        }
+
+    monkeypatch.setattr(orch_module, "fetch_arxiv_metadata", fake_api)
+
+    result, _ = await _orch(tmp_path).run()
+
+    assert r"\emph" not in result.content
+    assert "*Platonic Reasoning*" in result.content
+    assert "*anchor*" in result.content
+    assert "Gemma 4" in result.content
+    # Math source survives the macro conversion (the emitter escapes literal
+    # '$' in plain TextIR, which is expected for this fallback path).
+    assert r"x\sim y" in result.content
+
+
+@pytest.mark.asyncio
 async def test_run_pdf_only_fallback(tmp_path, monkeypatch) -> None:
     async def no_html(*args, **kwargs) -> str:
         raise NetworkError("no HTML rendering", status_code=404)

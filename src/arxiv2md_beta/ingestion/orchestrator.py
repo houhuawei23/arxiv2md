@@ -487,9 +487,15 @@ class IngestionOrchestrator:
         # Degraded LaTeXML builds can also drop \abstract entirely (the only
         # abstract-like paragraph is a TikZ poster's math-label soup, which
         # the parser now rejects) — fall back to the API summary so the
-        # Abstract section and paper.yml carry the real abstract.
+        # Abstract section and paper.yml carry the real abstract. Author-written
+        # Atom summaries contain inline LaTeX macros (arXiv 2611.41696's
+        # "\emph{...}" / "{\em ...}" / "~"), so render those to Markdown before
+        # the text becomes a plain TextIR in the HTML builder.
         if self._parsed is not None and not self._parsed.abstract and self._api_metadata.get("summary"):
-            self._parsed.abstract = re.sub(r"\s+", " ", self._api_metadata["summary"]).strip()
+            from arxiv2md_beta.utils.latex_inline import latex_summary_to_markdown
+
+            summary = re.sub(r"\s+", " ", self._api_metadata["summary"]).strip()
+            self._parsed.abstract = latex_summary_to_markdown(summary)
 
     # ── Step 4: Filter sections ────────────────────────────────────────
 

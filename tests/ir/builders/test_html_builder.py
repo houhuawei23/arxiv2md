@@ -766,12 +766,12 @@ class TestSvgFigures:
         doc = HTMLBuilder(images_subdir="imgs").build(self.SVG_HTML, arxiv_id="1234.5678")
         svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
         assert len(svgs) == 1
-        assert svgs[0].path == "imgs/figure-1.svg"
+        assert svgs[0].path == "imgs/svg-figure-1.svg"
         assert "<svg" in (svgs[0].content or "")
         # The figure block itself survives (previously dropped without svg_output_dir).
         fig = doc.sections[0].blocks[0]
         assert fig.type == "figure"
-        assert fig.images[0].src == "imgs/figure-1.svg"
+        assert fig.images[0].src == "imgs/svg-figure-1.svg"
 
     def test_persist_inline_svgs_rasterizes_to_png(self, tmp_path) -> None:
         pytest.importorskip("cairosvg")
@@ -781,11 +781,11 @@ class TestSvgFigures:
         written = persist_inline_svgs(doc, tmp_path)
         assert written == 1
         # cairosvg converts to PNG and the figure's src is repointed
-        out = tmp_path / "images" / "figure-1.png"
+        out = tmp_path / "images" / "svg-figure-1.png"
         assert out.is_file() and out.stat().st_size > 0
-        assert not (tmp_path / "images" / "figure-1.svg").exists()
+        assert not (tmp_path / "images" / "svg-figure-1.svg").exists()
         fig = doc.sections[0].blocks[0]
-        assert fig.images[0].src == "images/figure-1.png"
+        assert fig.images[0].src == "images/svg-figure-1.png"
 
     def test_persist_inline_svgs_falls_back_to_svg(self, tmp_path, monkeypatch) -> None:
         import arxiv2md_beta.ingestion.finalize.finalize as ir_finalize
@@ -794,11 +794,37 @@ class TestSvgFigures:
         doc = HTMLBuilder(images_subdir="images").build(self.SVG_HTML, arxiv_id="1234.5678")
         written = ir_finalize.persist_inline_svgs(doc, tmp_path)
         assert written == 1
-        out = tmp_path / "images" / "figure-1.svg"
+        out = tmp_path / "images" / "svg-figure-1.svg"
         assert out.is_file()
         assert "<svg" in out.read_text(encoding="utf-8")
         fig = doc.sections[0].blocks[0]
-        assert fig.images[0].src == "images/figure-1.svg"
+        assert fig.images[0].src == "images/svg-figure-1.svg"
+
+    def test_persist_inline_svgs_repoints_front_matter_figure(self, tmp_path, monkeypatch) -> None:
+        """A teaser SVG before the abstract must be repointed too (2611.22299v1).
+
+        The old sweep visited only ``doc.sections``/``FigureIR``; the raster PNG
+        was written while the Markdown kept pointing at the missing ``.svg``.
+        """
+        import arxiv2md_beta.ingestion.finalize.finalize as ir_finalize
+        from arxiv2md_beta.ir.blocks import FigureIR
+
+        monkeypatch.setattr(ir_finalize, "_rasterize_svg", lambda *a, **k: True)
+        html = (
+            "<article class='ltx_document'>"
+            "<div class='ltx_abstract'><p>Abstract text.</p></div>"
+            "<figure class='ltx_figure'><svg width='100' height='50'><path d='M0 0'/></svg>"
+            "<figcaption>Figure 1: Teaser.</figcaption></figure>"
+            "<section class='ltx_section'><h2>Body</h2><p>Text.</p></section>"
+            "</article>"
+        )
+        doc = HTMLBuilder(images_subdir="images").build(html, arxiv_id="1234.5678")
+        figs = [b for b in doc.front_matter if isinstance(b, FigureIR)]
+        assert len(figs) == 1
+        assert figs[0].images[0].src == "images/svg-figure-1.svg"
+
+        assert ir_finalize.persist_inline_svgs(doc, tmp_path) == 1
+        assert figs[0].images[0].src == "images/svg-figure-1.png"
 
 
 class TestObjectFigure:
@@ -1144,9 +1170,9 @@ class TestMixedSvgImgFigure:
         srcs = [img.src for img in fig.images]
         assert len(srcs) == 2, f"svg dropped from mixed figure: {srcs}"
         assert any(s.endswith("panel_a.png") for s in srcs)
-        assert any(s == "imgs/figure-1.svg" for s in srcs)
+        assert any(s == "imgs/svg-figure-1.svg" for s in srcs)
         svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
-        assert len(svgs) == 1 and svgs[0].path == "imgs/figure-1.svg"
+        assert len(svgs) == 1 and svgs[0].path == "imgs/svg-figure-1.svg"
 
     def test_two_svg_figures_get_distinct_files(self) -> None:
         from arxiv2md_beta.ir.assets import SvgAsset
@@ -1164,4 +1190,94 @@ class TestMixedSvgImgFigure:
         )
         doc = HTMLBuilder(images_subdir="imgs").build(html, arxiv_id="t")
         svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
-        assert [a.path for a in svgs] == ["imgs/figure-1.svg", "imgs/figure-2.svg"]
+        assert [a.path for a in svgs] == ["imgs/svg-figure-1.svg", "imgs/svg-figure-2.svg"]
+
+
+class TestDescriptionList:
+    """LaTeXML ``<dl>`` must not leak as raw HTML (arXiv 2602.14778)."""
+
+    HTML = """<article class='ltx_document'><section class='ltx_section'>
+      <h2>Contributions</h2>
+      <dl class='ltx_description'><dt class='ltx_item'>(i)</dt>
+        <dd class='ltx_item'><div class='ltx_para'><p>We formulate the <em>hypothesis</em>.</p></div></dd>
+        <dt class='ltx_item'>(ii)</dt>
+        <dd class='ltx_item'><div class='ltx_para'><p>We achieve <math><semantics><mrow><mn>90</mn></mrow>
+          <annotation encoding='application/x-tex'>90</annotation></semantics></math>.</p></div></dd>
+      </dl></section></article>"""
+
+    def test_description_list_is_structured_not_raw_html(self) -> None:
+        from arxiv2md_beta.ir.blocks import ListIR, RawBlockIR
+
+        doc = HTMLBuilder().build(self.HTML, arxiv_id="t")
+        blocks = doc.sections[0].blocks
+        assert not any(isinstance(b, RawBlockIR) for b in blocks)
+        lists = [b for b in blocks if isinstance(b, ListIR)]
+        assert len(lists) == 1
+        assert len(lists[0].items) == 2
+        markdown = MarkdownEmitter().emit(doc)
+        assert "<dl" not in markdown
+        assert "<div" not in markdown
+        assert "<p" not in markdown
+        # Italic emphasis is intentionally plain text in this emitter (see
+        # _EMPHASIS_DELIMITERS); the important part is no raw HTML leaks.
+        assert "We formulate the hypothesis." in markdown
+        assert "$90$" in markdown
+
+
+class TestCaptionOnlyFigure:
+    """A caption-only figure keeps its caption until its SVG is emitted separately."""
+
+    HTML = """<article class='ltx_document'><section class='ltx_section'>
+      <h2>Intro</h2>
+      <figure class='ltx_figure' id='S0.F1'>
+        <figcaption><span>Figure 1: An overview.</span></figcaption>
+      </figure></section></article>"""
+
+    def test_no_orphan_caption_without_sibling_graphic(self) -> None:
+        from arxiv2md_beta.ir.blocks import BlockQuoteIR, FigureIR
+
+        doc = HTMLBuilder().build(self.HTML, arxiv_id="t")
+        assert not any(isinstance(b, (BlockQuoteIR, FigureIR)) for s in doc.sections for b in s.blocks)
+
+    def test_pairs_with_preceding_picture_svg(self) -> None:
+        """A caption's graphic can be a preceding ltx_para SVG (arXiv 2609.06396)."""
+        from arxiv2md_beta.ir.assets import SvgAsset
+        from arxiv2md_beta.ir.blocks import BlockQuoteIR, FigureIR
+
+        html = """<article class='ltx_document'><section class='ltx_section'>
+          <h2>Intro</h2>
+          <div class='ltx_para'><svg id='p1.pic1' class='ltx_picture' width='10' height='10'>
+            <path d='M0 0'/></svg></div>
+          <figure class='ltx_figure' id='S0.F1'>
+            <figcaption><span>Figure 1: An overview.</span></figcaption></figure>
+          </section></article>"""
+        doc = HTMLBuilder(images_subdir="imgs").build(html, arxiv_id="t")
+        blocks = doc.sections[0].blocks
+        figs = [b for b in blocks if isinstance(b, FigureIR)]
+        assert len(figs) == 1
+        assert figs[0].images[0].src == "imgs/svg-figure-1.svg"
+        assert "An overview." in MarkdownEmitter()._emit_inlines(figs[0].caption)
+        assert not any(isinstance(b, BlockQuoteIR) for b in blocks)
+        # Registered once — the sibling SVG is not emitted a second time.
+        svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
+        assert len(svgs) == 1
+
+
+class TestTopLevelPictureSvg:
+    """Picture SVGs outside ``<figure>`` become figures instead of vanishing."""
+
+    HTML = """<article class='ltx_document'><section class='ltx_section'>
+      <h2>Intro</h2><div class='ltx_para'>
+        <div class='ltx_inline-block'><svg id='p1.pic1' class='ltx_picture' width='10' height='10'>
+          <path d='M0 0'/></svg></div></div></section></article>"""
+
+    def test_inline_picture_svg_is_registered(self) -> None:
+        from arxiv2md_beta.ir.assets import SvgAsset
+        from arxiv2md_beta.ir.blocks import FigureIR
+
+        doc = HTMLBuilder(images_subdir="imgs").build(self.HTML, arxiv_id="t")
+        figs = [b for b in doc.sections[0].blocks if isinstance(b, FigureIR)]
+        assert len(figs) == 1
+        assert figs[0].images[0].src == "imgs/svg-figure-1.svg"
+        svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
+        assert len(svgs) == 1 and svgs[0].path == "imgs/svg-figure-1.svg"
