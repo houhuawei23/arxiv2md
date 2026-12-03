@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added（HTML 渲染不完整检测 + LaTeX 回退提示）
+
+- 新增 `sources/html/completeness.py`：解析时检测 arXiv LaTeXML 的**静默截断**签名（正文泄漏 `\newtcbox` / `\definecolor` / `\newcolumntype` 等原始 TeX 宏 + 节数异常少）。此前 stub 质量门只看字节/token 数，截断但页数不少的 HTML 会以 `status: ok` 写出半截 `paper.md`（实测 47 页论文停在 §5.1）。
+- 新增 CLI 选项 `--html-incomplete {warn,fallback,ignore}`（配置 `cli_defaults.incomplete_html`，默认 `warn`）：`warn` 在日志与 Summary 打醒目警告并给出 `arxiv2md-beta convert <id> --parser latex` 建议；`fallback` 自动改用 TeX 源重转；`ignore` 静默。
+- `ParsedArxivHtml.completeness_issue` 与 `IngestionResult.warnings` 承载结构化发现；远程 HTML 与本地 HTML 两条路径均接入。
+- 新增 `tests/test_html_completeness.py`（10 个用例：真实截断签名、代码清单不误报、置信度分级、策略开关、解析集成）。
+
+### Added（Markdown 产物结构体检：让「转换成功」不再掩盖结构退化）
+
+- 复用 `sources/html/completeness.py` 扩展产物侧检测 `detect_markdown_structure_issues()` / `report_structure_issues()`：检测复杂表格单元格残留 `ltx_inline-block` / `ltx_markedasmath`（提示表格若承载结论应改 mineru 按 PDF 重转）、本地图片链接目标文件缺失（给出缺失路径）、残留 TeX 宏 `\cref` / `\corremail` / `\usepackage` / `\documentclass`、v0.15.1 压行签名（单行长度 >2000 且含 `|`、标题粘连到前文）、破损数学 `$\<br>$`。`\newtcbox` / `\definecolor` 已由原有截断检测器覆盖，产物侧不重复告警。
+- `ingestion/finalize/persist.py` 在 stub 门控之后、落盘之前接入体检；告警一律非致命（warn），走 `IngestionResult.warnings` → CLI Summary 与 loguru 日志，不改变退出码，也不重写表格内容——「表格保留原始 HTML」的刻意取向不变。
+- 新增 `tests/test_markdown_structure.py`（15 个用例：每类检测器正负例、合法行首标题不误报、围栏代码块不误报、远端/锚点图片不校验、多签名独立上报、告警日志与 Summary 通道、finalize 集成验证「有告警仍成功落盘」）。
+- 复核修正：`inline_heading` 旧正则 `\S#{2,}\s` 会把合法行首 `##`/`###`/`####` 标题全部误报（实测 36/36 Multi-Agent 论文命中），改为 `(?<=[^#\s])#{2,}\s`，仅 `...text### 3.1 Method` 这类粘连写法命中；`ltx_tabular` 纳入原始表格签名，与 `long_pipe_line` 互补提醒。
+- 版本决定：保持 `0.16.1`。仓库约定版本单源于 `pyproject.toml` 且在发版时递增（AGENTS §八、CONVENTIONS §2.1/§3.2）；同批未提交的 HTML 截断检测也仍列在 `[Unreleased]`，故本次新条目同样追加到 `[Unreleased]`，不在功能落地时单独发版。`default_config.yml`、`contracts.py`、CLI 均无硬编码版本号（运行时经 `importlib.metadata` 解析），无版本追踪处需要同步。
+
 ## [0.16.1] - 2026-11-16
 
 ### Added（batch 清单支持行内注释）

@@ -31,6 +31,7 @@ from arxiv2md_beta.cli.options import (
     FRONT_MATTER_OPT,
     INCLUDE_ANCHORS_OPT,
     INCLUDE_TREE_OPT,
+    INCOMPLETE_HTML_OPT,
     LINKED_CITATIONS_OPT,
     NAMING_SCHEME_OPT,
     NO_CACHE_OPT,
@@ -175,6 +176,7 @@ def convert_cmd(
         help="arXiv ID, URL, local archive path, or local HTML file path.",
     ),
     parser: str | None = PARSER_OPT,
+    html_incomplete: str | None = INCOMPLETE_HTML_OPT,
     output: str | None = OUTPUT_OPT,
     source: str | None = SOURCE_OPT,
     short: str | None = SHORT_OPT,
@@ -204,6 +206,7 @@ def convert_cmd(
     """Convert an arXiv paper or local TeX archive to Markdown."""
     cli = apply_convert_cli_settings(
         parser=parser,
+        incomplete_html=html_incomplete,
         source=source,
         section_filter_mode=section_filter_mode,
         structured_output=structured_output,
@@ -218,6 +221,7 @@ def convert_cmd(
     params = make_convert_params(
         input_text.strip(),
         parser_mode=cli.parser_mode,
+        incomplete_html=cli.incomplete_html,
         output=output,
         source_v=cli.source_v,
         short=short,
@@ -274,6 +278,7 @@ def batch_cmd(
         ),
     ),
     parser: str | None = PARSER_OPT,
+    html_incomplete: str | None = INCOMPLETE_HTML_OPT,
     output: str | None = OUTPUT_OPT,
     source: str | None = SOURCE_OPT,
     short: str | None = SHORT_OPT,
@@ -321,6 +326,7 @@ def batch_cmd(
     """Convert multiple papers listed in INPUT_FILE (same options as ``convert``)."""
     cli = apply_convert_cli_settings(
         parser=parser,
+        incomplete_html=html_incomplete,
         source=source,
         section_filter_mode=section_filter_mode,
         structured_output=structured_output,
@@ -334,6 +340,7 @@ def batch_cmd(
     template = make_convert_params(
         "",
         parser_mode=cli.parser_mode,
+        incomplete_html=cli.incomplete_html,
         output=output,
         source_v=cli.source_v,
         short=short,

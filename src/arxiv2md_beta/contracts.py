@@ -13,9 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from arxiv2md_beta.sources.html.completeness import HtmlCompletenessIssue
 
 
 class SectionNode(BaseModel):
@@ -52,6 +55,10 @@ class ParsedArxivHtml:
     front_matter_html: str | None  # HTML between abstract and first section (e.g. title-block figures)
     sections: list[SectionNode]
     submission_date: str | None = None  # Format: YYYYMMDD
+    # Set when the HTML rendering shows the LaTeXML truncation signature
+    # (leaked raw TeX macros); lets the orchestrator warn and optionally
+    # auto-fallback to the LaTeX source path. None = no issue detected.
+    completeness_issue: HtmlCompletenessIssue | None = None
 
 
 class TexSourceInfo(NamedTuple):

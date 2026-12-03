@@ -42,6 +42,11 @@ def _print_summary(result: IngestionResult) -> None:
     except UnicodeEncodeError:
         print(result.summary.encode("utf-8", errors="replace").decode("utf-8"))
 
+    if result.warnings:
+        print("\nWarnings:")
+        for warning in result.warnings:
+            print(warning)
+
     if result.performance:
         print("\nPerformance:")
         print(f"Total: {result.performance.get('total_seconds', 0):.3f}s")

@@ -98,6 +98,13 @@ class UrlsSection(BaseModel):
 
 class CliDefaultsSection(BaseModel):
     parser: Literal["html", "latex"] = "html"
+    incomplete_html: Literal["warn", "fallback", "ignore"] = Field(
+        default="warn",
+        description=(
+            "Policy for a detected incomplete/truncated HTML rendering: warn (log + summary warning), "
+            "fallback (auto-switch to the LaTeX source), or ignore (silent). CLI --html-incomplete overrides."
+        ),
+    )
     source: str = "Arxiv"
     section_filter_mode: Literal["include", "exclude"] = "exclude"
     output_dir: str = "."

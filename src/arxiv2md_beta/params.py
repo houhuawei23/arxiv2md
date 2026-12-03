@@ -51,6 +51,10 @@ class ConvertParams:
     concurrency: int | None = None  # maps process_images_async(max_concurrency=...)
     force: bool = False
     allow_stub: bool = False
+    # Policy when the HTML rendering looks truncated: "warn" (default, log +
+    # summary warning), "fallback" (auto re-convert from the TeX source), or
+    # "ignore" (silent). HTML parser mode only.
+    incomplete_html: str = "warn"
     # Plan-only mode (audit5 S8 F1): resolve mode/identity/idempotency and
     # report, but write no file and download nothing.
     dry_run: bool = False

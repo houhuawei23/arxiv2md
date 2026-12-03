@@ -29,6 +29,10 @@ from arxiv2md_beta.output.manifest import build_paper_manifest, write_paper_mani
 from arxiv2md_beta.output.markdown.utils import count_tokens
 from arxiv2md_beta.output.quality_gate import ensure_not_stub, is_stub
 from arxiv2md_beta.params import ConvertParams
+from arxiv2md_beta.sources.html.completeness import (
+    detect_markdown_structure_issues,
+    report_structure_issues,
+)
 from arxiv2md_beta.utils.atomic_io import atomic_write_text
 from arxiv2md_beta.utils.logging_config import get_logger
 
@@ -266,7 +270,7 @@ async def _finalize_pdf_only_output(
         pdf_path=str(pdf_path) if downloaded else None,
         markdown_file=None,
         output_text="",
-        parser=params.parser,
+        parser=metadata.parser_override or params.parser,
         naming_scheme=naming_scheme,
         duration_seconds=None,
         status="pdf_only",
@@ -337,6 +341,14 @@ async def persist_ingestion_output(
     # below) so a rejected stub leaves no half-written artifacts behind.
     ensure_not_stub(output_text, settings=s, allow_stub=params.allow_stub, token_count=token_count)
 
+    # Structural health check (pure + non-fatal): the stub gate counts bytes,
+    # so a flattened table, a dangling image link or leaked TeX can still land
+    # as "status: ok". Surface those findings through the existing
+    # logger/Summary warning channel instead of silently shipping a degraded
+    # paper.md. Kept here (not in the CLI) so every persist caller benefits.
+    structure_issues = detect_markdown_structure_issues(output_text, base_dir=paper_output_dir)
+    result.warnings.extend(report_structure_issues(structure_issues, metadata.arxiv_id or "local"))
+
     output_filename = _resolve_output_filename(
         submission_date=submission_date,
         title=title,
@@ -393,7 +405,7 @@ async def persist_ingestion_output(
         pdf_path=str(pdf_path) if pdf_task is not None and pdf_downloaded else None,
         markdown_file=output_filename,
         output_text=output_text,
-        parser=params.parser,
+        parser=metadata.parser_override or params.parser,
         naming_scheme=naming_scheme,
         duration_seconds=(result.performance or {}).get("total_seconds"),
         status=manifest_status,

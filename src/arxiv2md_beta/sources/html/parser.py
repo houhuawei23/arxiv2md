@@ -10,6 +10,7 @@ from difflib import SequenceMatcher
 
 from arxiv2md_beta.contracts import ParsedArxivHtml, SectionNode
 from arxiv2md_beta.sources.html.authors import _extract_authors_with_affiliations
+from arxiv2md_beta.sources.html.completeness import detect_html_completeness
 from arxiv2md_beta.sources.html.degraded import (
     _extract_degraded_title,
     _find_degraded_abstract_para,
@@ -67,7 +68,10 @@ def parse_arxiv_html(html: str) -> ParsedArxivHtml:
     sections = _extract_sections(document_root)
     submission_date = _extract_submission_date(soup)
 
-    return ParsedArxivHtml(
+    # Detect the silent LaTeXML truncation signature (leaked raw TeX macros)
+    # before the document ever reaches the stub quality gate. Pure detection —
+    # it never rewrites the soup, so all extractions above remain authoritative.
+    parsed = ParsedArxivHtml(
         title=title,
         authors=authors,
         abstract=abstract,
@@ -76,6 +80,8 @@ def parse_arxiv_html(html: str) -> ParsedArxivHtml:
         sections=sections,
         submission_date=submission_date,
     )
+    parsed.completeness_issue = detect_html_completeness(soup, parsed)
+    return parsed
 
 
 def _extract_title(soup: BeautifulSoup, document_root: Tag | None = None) -> str | None:

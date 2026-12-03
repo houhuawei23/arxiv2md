@@ -79,7 +79,7 @@ async def ingest_local_html(
     # Shared finalize tail: split Markdown emission + paper.yml + structured export.
     from arxiv2md_beta.ingestion.finalize.finalize import FinalizeContext, finalize_ingestion_output
 
-    return await asyncio.to_thread(
+    result, metadata = await asyncio.to_thread(
         finalize_ingestion_output,
         doc,
         FinalizeContext(
@@ -101,6 +101,15 @@ async def ingest_local_html(
             },
         ),
     )
+
+    # Same truncation warning as the remote arXiv HTML path (e.g. a locally
+    # saved LaTeXML page whose renderer bailed out mid-paper).
+    from arxiv2md_beta.sources.html.completeness import report_completeness_issue
+
+    warning = report_completeness_issue(parsed.completeness_issue, arxiv_id, params.incomplete_html)
+    if warning is not None:
+        result.warnings.append(warning)
+    return result, metadata
 
 
 def _find_associated_files_dir(html_path: Path) -> Path | None:

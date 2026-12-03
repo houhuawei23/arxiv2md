@@ -154,6 +154,55 @@ async def test_finalize_convert_output_writes_md(tmp_path: Path) -> None:
     assert mds and mds[0].read_text(encoding="utf-8")
 
 
+@pytest.mark.asyncio
+async def test_finalize_convert_output_honors_parser_override(tmp_path: Path) -> None:
+    """--html-incomplete=fallback starts in HTML mode but completes via LaTeX.
+
+    The manifest must report the parser that actually produced paper.md, not
+    the CLI's original --parser value.
+    """
+    import json
+
+    from arxiv2md_beta.cli.output_finalize import finalize_convert_output
+
+    body = "Real body content. " * 400
+    result = IngestionResult(summary="Sum", sections_tree="", content=body)
+    meta = IngestionMetadata(
+        arxiv_id="1234.5678",
+        submission_date="20200101",
+        title="Hello World Title Here",
+        parser_override="latex",
+    )
+    params = ConvertParams(
+        input_text="1234.5678",
+        parser="html",
+        output=str(tmp_path),
+        source="Arxiv",
+        short=None,
+        no_images=True,
+        remove_refs=False,
+        remove_inline_citations=False,
+        section_filter_mode="exclude",
+        sections=None,
+        section=None,
+        include_tree=False,
+    )
+    with patch(
+        "arxiv2md_beta.ingestion.finalize.persist.fetch_arxiv_pdf",
+        new=AsyncMock(return_value=None),
+    ):
+        out = await finalize_convert_output(
+            result=result,
+            metadata=meta,
+            params=params,
+            base_output_dir=tmp_path,
+            fallback_md_stem="1234.5678",
+            pdf_fetch=None,
+        )
+    manifest = json.loads((out / "paper.manifest.json").read_text(encoding="utf-8"))
+    assert manifest["parser"] == "latex"
+
+
 def test_save_paper_metadata_failure_logs_exactly_once(tmp_path, caplog):
     """paper.yml save failure warns once (inside save_paper_metadata), not per wrapper."""
     import loguru

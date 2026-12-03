@@ -10,6 +10,14 @@ from __future__ import annotations
 import typer
 
 PARSER_OPT = typer.Option(None, "--parser", help="Parser mode: html or latex.")
+INCOMPLETE_HTML_OPT = typer.Option(
+    None,
+    "--html-incomplete",
+    help=(
+        "When arXiv's HTML rendering looks truncated: warn (default, report but keep the HTML result), "
+        "fallback (auto re-convert from the TeX source), or ignore (silent). HTML mode only."
+    ),
+)
 OUTPUT_OPT = typer.Option(None, "--output", "-o", help="Output directory; a subdirectory may be created inside.")
 SOURCE_OPT = typer.Option(None, "--source", help="Article source (conference/journal name).")
 SHORT_OPT = typer.Option(None, "--short", help="Short name for the article.")

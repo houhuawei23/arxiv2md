@@ -42,6 +42,7 @@ from arxiv2md_beta.network.fetch import fetch_arxiv_html
 from arxiv2md_beta.output.layout import create_paper_output_dir, determine_output_dir
 from arxiv2md_beta.output.metadata.paper_yml import save_paper_metadata
 from arxiv2md_beta.params import ConvertParams
+from arxiv2md_beta.sources.html.completeness import report_completeness_issue
 from arxiv2md_beta.sources.html.parser import ParsedArxivHtml, parse_arxiv_html
 from arxiv2md_beta.sources.latex.enrichment import merge_tex_affiliations_if_configured
 from arxiv2md_beta.sources.latex.tex_source import (
@@ -150,6 +151,27 @@ class IngestionOrchestrator:
             await self._reap_tex_task(tex_task)
             return await self._run_pdf_only_fallback()
 
+        # An HTML rendering can be silently truncated by arXiv's LaTeXML
+        # renderer (leaked raw TeX macros in the body). The parser only records
+        # the finding; here we honor the --html-incomplete policy. The stub
+        # gate cannot catch this — the output is large, just incomplete.
+        html_issue = self._parsed.completeness_issue
+        if html_issue is not None and self.params.incomplete_html == "fallback":
+            logger.warning(
+                f"[{self._query.arxiv_id}] HTML appears incomplete "
+                "(--html-incomplete=fallback); re-converting from TeX source..."
+            )
+            latex = await self._try_latex_fallback(tex_task)
+            if latex is not None:
+                # The CLI still holds params.parser="html"; tell persistence
+                # which parser actually produced the Markdown being written.
+                latex[1].parser_override = "latex"
+                logger.info(f"[{self._query.arxiv_id}] LaTeX fallback succeeded; discarding incomplete HTML result.")
+                return latex
+            logger.warning(
+                f"[{self._query.arxiv_id}] LaTeX fallback unavailable; continuing with incomplete HTML rendering."
+            )
+
         # ── Stage 2: build the IR ─────────────────────────────────────────
         try:
             self._filter_sections()
@@ -196,6 +218,13 @@ class IngestionOrchestrator:
                     include_abstract_in_tree=self._include_abstract and bool(self._parsed.abstract),
                 ),
             )
+        # Log + surface the truncation warning in the CLI summary so a batch
+        # operator sees it without digging through per-run log files. The
+        # parser detection itself is pure; policy is applied here.
+        warning = report_completeness_issue(html_issue, self._query.arxiv_id, self.params.incomplete_html)
+        if warning is not None:
+            result.warnings.append(warning)
+
         result.performance = self._performance.snapshot()
         metadata.performance = result.performance
         return result, metadata

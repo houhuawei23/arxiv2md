@@ -20,6 +20,7 @@ class ConvertCliSettings:
     """
 
     parser_mode: str
+    incomplete_html: str
     source_v: str
     mode: str
     so: str
@@ -35,6 +36,7 @@ class ConvertCliSettings:
 def apply_convert_cli_settings(
     *,
     parser: str | None,
+    incomplete_html: str | None = None,
     source: str | None,
     section_filter_mode: str | None,
     structured_output: str,
@@ -62,6 +64,13 @@ def apply_convert_cli_settings(
     if parser_mode not in ("html", "latex"):
         typer.echo(f"Invalid --parser {parser_mode!r}; expected html or latex.", err=True)
         raise typer.Exit(code=2)
+    incomplete_html_v = incomplete_html if incomplete_html is not None else d.incomplete_html
+    if incomplete_html_v not in ("warn", "fallback", "ignore"):
+        typer.echo(
+            f"Invalid --html-incomplete {incomplete_html_v!r}; expected warn, fallback, or ignore.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
     source_v = source if source is not None else d.source
     mode = section_filter_mode if section_filter_mode is not None else d.section_filter_mode
     if mode not in ("include", "exclude"):
@@ -87,6 +96,7 @@ def apply_convert_cli_settings(
 
     return ConvertCliSettings(
         parser_mode=parser_mode,
+        incomplete_html=incomplete_html_v,
         source_v=source_v,
         mode=mode,
         so=so,
@@ -104,6 +114,7 @@ def make_convert_params(
     input_text: str,
     *,
     parser_mode: str,
+    incomplete_html: str = "warn",
     output: str | None,
     source_v: str,
     short: str | None,
@@ -135,6 +146,7 @@ def make_convert_params(
     return ConvertParams(
         input_text=input_text.strip(),
         parser=parser_mode,
+        incomplete_html=incomplete_html,
         output=output,
         source=source_v,
         short=short,

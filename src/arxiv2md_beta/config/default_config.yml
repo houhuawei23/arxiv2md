@@ -44,6 +44,8 @@ urls:
 
 cli_defaults:
   parser: html
+  # Detected incomplete/truncated HTML rendering: warn | fallback | ignore
+  incomplete_html: warn
   source: Arxiv
   section_filter_mode: exclude
   output_dir: "."

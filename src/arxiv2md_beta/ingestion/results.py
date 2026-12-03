@@ -28,6 +28,9 @@ class IngestionResult(BaseModel):
     # metadata to build it from.
     front_matter: str | None = None
     performance: dict | None = None
+    # Non-fatal conversion warnings (e.g. a detected incomplete HTML
+    # rendering). Surfaced in the CLI summary; never affects the exit code.
+    warnings: list[str] = Field(default_factory=list)
 
 
 class IngestionMetadata(BaseModel):
@@ -55,5 +58,10 @@ class IngestionMetadata(BaseModel):
     # the gate and writes only the PDF + manifest. Without this flag the
     # fallback would be unreachable (exit 5 with no artifacts).
     pdf_only: bool = False
+    # Actual parser used when it differs from params.parser — e.g. the
+    # --html-incomplete=fallback path starts in HTML mode but completes via
+    # LaTeX. The manifest must report "latex" so downstream consumers know
+    # which source produced the Markdown.
+    parser_override: str | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
     performance: dict[str, Any] | None = None
