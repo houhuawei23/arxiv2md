@@ -104,21 +104,29 @@ class TestSemaphoreRegistryWeakref:
         from arxiv2md_beta.utils import concurrency
 
         async def hold():
-            async with concurrency.concurrency_slot("images", 1):
-                sem = concurrency._semaphore("images", 1)
-                sem.acquire()  # exhaust it on purpose
+            sem = concurrency._semaphore("images", 1)
+            await sem.acquire()  # actually exhaust it (the old test leaked the coroutine)
+            return sem
 
         loop1 = asyncio.new_event_loop()
-        loop1.run_until_complete(hold())
-        loop1.close()
+        try:
+            sem1 = loop1.run_until_complete(hold())
+            assert sem1.locked()
+        finally:
+            loop1.close()
 
         async def probe():
-            async with concurrency.concurrency_slot("images", 1):
-                return "acquired"
+            sem = concurrency._semaphore("images", 1)
+            assert sem is not sem1, "new loop inherited the previous loop's semaphore"
+            try:
+                await asyncio.wait_for(sem.acquire(), timeout=1)
+            except asyncio.TimeoutError:
+                return None
+            return sem
 
         loop2 = asyncio.new_event_loop()
         try:
-            assert loop2.run_until_complete(probe()) == "acquired"
+            assert loop2.run_until_complete(probe()) is not None
         finally:
             loop2.close()
 

@@ -14,6 +14,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from arxiv2md_beta.utils.latex_mask import build_latex_ignored_mask
+
 _INCLUDE_PATTERN = re.compile(r"\\(?:input|include)\{([^}]+)\}")
 _LSTINPUT_PATTERN = re.compile(r"\\lstinputlisting(?:\[[^\]]*\])?\{([^}]+)\}")
 _BIBLIOGRAPHY_PATTERN = re.compile(r"\\bibliography\{([^}]+)\}")
@@ -134,10 +136,12 @@ def _resolve_includes_recursive(
         return ""
 
     content = tex_file.read_text(encoding="utf-8", errors="ignore")
+    ignored = build_latex_ignored_mask(content)
 
     def replace_include(match: re.Match[str]) -> str:
         # Skip commented-out includes (a mid-line "% \\input" hides them too)
-        if _after_unescaped_comment(content, match.start()):
+        # and includes shown as literal code inside verbatim material.
+        if ignored[match.start()] or _after_unescaped_comment(content, match.start()):
             return match.group(0)
         included_file_str = match.group(1).strip()
         # Normalize: LaTeX adds .tex automatically for \input/\include
@@ -175,8 +179,8 @@ def _resolve_includes_recursive(
 
     def replace_lstinputlisting(match: re.Match[str]) -> str:
         r"""Replace ``\lstinputlisting{file}`` with file content as a code block."""
-        # Skip commented-out lstinputlisting
-        if _after_unescaped_comment(content, match.start()):
+        # Skip commented-out lstinputlisting and literal examples in verbatim.
+        if ignored[match.start()] or _after_unescaped_comment(content, match.start()):
             return match.group(0)
         path_str = match.group(1).strip()
         candidates = [
@@ -286,12 +290,20 @@ def _fix_orphan_ends(tex_content: str) -> str:
     """
     stack: list[str] = []
     result_lines: list[str] = []
+    # Verbatim bodies and comments can contain \begin/\end that LaTeX never
+    # executes; unmasked scanning let a commented \end pop a live stack entry
+    # (the real \end was then commented out) and rewrote \end inside verbatim.
+    ignored = build_latex_ignored_mask(tex_content)
+    line_start = 0
     for line in tex_content.split("\n"):
         out: list[str] = []
         pos = 0
         for m in _ENV_PATTERN.finditer(line):
             out.append(line[pos : m.start()])
             pos = m.end()
+            if ignored[line_start + m.start()]:
+                out.append(m.group(0))
+                continue
             cmd, env = m.group(1), m.group(2)
             if cmd == "begin":
                 stack.append(env)
@@ -310,4 +322,5 @@ def _fix_orphan_ends(tex_content: str) -> str:
                 out.append("% " + m.group(0))
         out.append(line[pos:])
         result_lines.append("".join(out))
+        line_start += len(line) + 1
     return "\n".join(result_lines)

@@ -7,6 +7,7 @@ import gzip
 import re
 import shutil
 import tarfile
+import threading
 import uuid
 import zipfile
 from collections import OrderedDict
@@ -17,7 +18,7 @@ from loguru import logger
 
 from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.contracts import TexSourceInfo
-from arxiv2md_beta.exceptions import ImageProcessingError, NetworkError, StorageError
+from arxiv2md_beta.exceptions import ImageProcessingError, NonRetryableNetworkError, StorageError
 from arxiv2md_beta.network.download import (
     cache_dir_for,
     download_file_with_retries,
@@ -64,10 +65,53 @@ def _rebase_tex_info(info: TexSourceInfo, old_root: Path, new_root: Path) -> Tex
     )
 
 
-class TexSourceNotFoundError(NetworkError):
-    """Raised when TeX source is not available (HTTP 404 or download exhausted)."""
+class TexSourceNotFoundError(NonRetryableNetworkError):
+    """Raised when TeX source is not available (HTTP 404, PDF-only, or budget exhausted).
+
+    Non-retryable: a 404 or a PDF-only answer is deterministic, so the retry
+    loop must make exactly one attempt (the exhausted case is raised *after*
+    the loop, where the type no longer affects retrying). Callers still catch
+    it as a ``NetworkError`` and degrade to the PDF fallback.
+    """
 
     pass
+
+
+def _extract_stamp_path(extracted_dir: Path) -> Path:
+    """Sibling stamp recording which tarball the extract came from.
+
+    Kept outside the extracted tree so archive contents stay byte-faithful.
+    """
+    return extracted_dir.with_name(f"{extracted_dir.name}.stamp")
+
+
+def _tarball_signature(tex_source_path: Path) -> str:
+    """Cheap identity of the tarball currently on disk (size + mtime)."""
+    st = tex_source_path.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def _extract_matches_tarball(tex_source_path: Path, extracted_dir: Path) -> bool:
+    """True when the extract on disk was produced from the current tarball.
+
+    Without this check a refreshed tarball whose extraction failed (invalid
+    tar, disk full, Ctrl-C) left the *previous* version's extract in place and
+    the next run within the TTL served stale images/affiliations.
+    """
+    try:
+        recorded = _extract_stamp_path(extracted_dir).read_text(encoding="utf-8").strip()
+        return recorded == _tarball_signature(tex_source_path)
+    except OSError:
+        return False
+
+
+def _write_extract_stamp(tex_source_path: Path, extracted_dir: Path) -> None:
+    """Record the tarball identity after a successful extract swap (best effort)."""
+    try:
+        _extract_stamp_path(extracted_dir).write_text(_tarball_signature(tex_source_path), encoding="utf-8")
+    except OSError as e:
+        # A missing stamp only costs one re-extraction next run.
+        logger.debug(f"Could not write TeX extract stamp for {extracted_dir}: {e}")
 
 
 def _safe_archive_target(output_dir: Path, member_name: str) -> Path:
@@ -93,6 +137,23 @@ class ArchiveExtractionError(StorageError):
     """Raised when local archive extraction fails."""
 
     pass
+
+
+# Caps against decompression bombs and pathological archives (a 1 MB zip can
+# declare gigabytes of members). Generous for real arXiv sources (largest
+# submissions are a few hundred MB) but bounded.
+_MAX_ARCHIVE_MEMBERS = 20_000
+_MAX_EXTRACTED_BYTES = 2 * 1024**3  # 2 GiB
+
+
+def _check_archive_budget(*, members: int, total_bytes: int) -> None:
+    """Reject archives whose declared size/count exceeds the extraction caps."""
+    if members > _MAX_ARCHIVE_MEMBERS:
+        raise ArchiveExtractionError(f"Archive has too many members: {members} > {_MAX_ARCHIVE_MEMBERS}")
+    if total_bytes > _MAX_EXTRACTED_BYTES:
+        raise ArchiveExtractionError(
+            f"Archive expands to too many bytes: {total_bytes} > {_MAX_EXTRACTED_BYTES} (possible decompression bomb)"
+        )
 
 
 async def fetch_and_extract_tex_source(
@@ -135,15 +196,17 @@ async def fetch_and_extract_tex_source(
     # Check cache: use tarball mtime for TTL, not extracted_dir — tar.extractall
     # restores directory mtimes from the archive, so tex_extracted can look
     # "days old" immediately after a fresh download and falsely fail TTL.
+    tarball_fresh = use_cache and tex_source_path.exists() and is_cache_fresh(tex_source_path)
     if (
-        use_cache
-        and tex_source_path.exists()
+        tarball_fresh
         and extracted_dir.exists()
         and _has_tex_files(extracted_dir)
-        and is_cache_fresh(tex_source_path)
+        and _extract_matches_tarball(tex_source_path, extracted_dir)
     ):
         try:
-            info = _extract_info_from_dir(extracted_dir)
+            # Offloaded: 12 rglobs + include expansion is sync IO in the hot
+            # batch path and would stall every other paper's downloads.
+            info = await asyncio.to_thread(_extract_info_from_dir, extracted_dir)
             # A concurrent conversion may swap the shared extract dir between
             # the checks above and the reads — that manifests as silently
             # empty info, not an exception, so verify the paths still resolve.
@@ -155,18 +218,21 @@ async def fetch_and_extract_tex_source(
         except OSError:
             logger.warning(f"Cached TeX extract for {arxiv_id} vanished mid-read; re-extracting")
 
-    # Download TeX source
-    tex_url = get_settings().urls.arxiv_src_template.format(arxiv_id=arxiv_id)
-    logger.info(f"Downloading TeX source from {tex_url}")
+    # Download TeX source unless a fresh tarball is already on disk: a stale or
+    # missing extract is re-extracted locally instead of re-fetching the same
+    # bytes (the extract stamp mismatch above is exactly that case).
+    if not tarball_fresh:
+        tex_url = get_settings().urls.arxiv_src_template.format(arxiv_id=arxiv_id)
+        logger.info(f"Downloading TeX source from {tex_url}")
 
-    # TexSourceNotFoundError (404 / PDF-only / budget exhausted) and any other
-    # NetworkError propagate to the orchestrator, which degrades to a
-    # no-images conversion instead of failing the paper.
-    await with_mirror_fallback(
-        tex_url,
-        describe="TeX source download",
-        fetch=lambda url: _download_tex_source(url, tex_source_path, disable_tqdm),
-    )
+        # TexSourceNotFoundError (404 / PDF-only / budget exhausted) and any other
+        # NetworkError propagate to the orchestrator, which degrades to a
+        # no-images conversion instead of failing the paper.
+        await with_mirror_fallback(
+            tex_url,
+            describe="TeX source download",
+            fetch=lambda url: _download_tex_source(url, tex_source_path, disable_tqdm),
+        )
 
     # Extract archive into a task-private temp dir, then move into place.
     # Two concurrent conversions of the same paper share the cache path; a
@@ -218,6 +284,7 @@ async def fetch_and_extract_tex_source(
     if fresh_info is None:
         raise ImageExtractionError(f"TeX extract for {arxiv_id} lost its files to concurrent swaps twice; giving up")
 
+    _write_extract_stamp(tex_source_path, extracted_dir)
     _log_tex_source_paths(arxiv_id, cache_dir, extracted_dir, tex_source_path, fresh_info)
     return fresh_info
 
@@ -335,7 +402,12 @@ def _extract_zip_archive(archive_path: Path, output_dir: Path) -> None:
     try:
         with zipfile.ZipFile(archive_path, "r") as zip_ref:
             # Check for potential zip bomb / path traversal
-            for member in zip_ref.infolist():
+            members = zip_ref.infolist()
+            _check_archive_budget(
+                members=len(members),
+                total_bytes=sum(m.file_size for m in members),
+            )
+            for member in members:
                 _safe_archive_target(output_dir, member.filename)
                 unix_mode = member.external_attr >> 16
                 if (unix_mode & 0o170000) == 0o120000:
@@ -345,6 +417,8 @@ def _extract_zip_archive(archive_path: Path, output_dir: Path) -> None:
         logger.info(f"Extracted ZIP archive to {output_dir}")
     except zipfile.BadZipFile as e:
         raise ArchiveExtractionError(f"Invalid ZIP file: {e}") from e
+    except ArchiveExtractionError:
+        raise
     except Exception as e:
         raise ArchiveExtractionError(f"Failed to extract ZIP: {e}") from e
 
@@ -367,26 +441,45 @@ def _extract_tar_archive(archive_path: Path, output_dir: Path) -> None:
     try:
         # Handle both .tar.gz and single .gz files
         if archive_path.suffix.lower() == ".gz" and not str(archive_path).lower().endswith(".tar.gz"):
-            # Single gzipped file
+            # Single gzipped file: stream with a byte cap so a bomb cannot
+            # fill the disk before anyone notices.
+            written = 0
             with gzip.open(archive_path, "rb") as f_in:
                 output_file = output_dir / archive_path.stem
                 with open(output_file, "wb") as f_out:
-                    shutil.copyfileobj(f_in, f_out)
+                    while chunk := f_in.read(1024 * 1024):
+                        written += len(chunk)
+                        if written > _MAX_EXTRACTED_BYTES:
+                            raise ArchiveExtractionError(
+                                f"Gzipped file expands beyond {_MAX_EXTRACTED_BYTES} bytes "
+                                "(possible decompression bomb)"
+                            )
+                        f_out.write(chunk)
         else:
             # tar.gz archive
             with tarfile.open(archive_path, "r:gz") as tar:
-                # Security: check for path traversal
-                members = tar.getmembers()
-                for member in members:
+                # Security: check for path traversal; iterate lazily so a
+                # header bomb is rejected after the member cap, not after
+                # materializing millions of TarInfo objects.
+                members: list[tarfile.TarInfo] = []
+                total_bytes = 0
+                for member in tar:
+                    if len(members) >= _MAX_ARCHIVE_MEMBERS:
+                        raise ArchiveExtractionError(f"Archive has too many members: > {_MAX_ARCHIVE_MEMBERS}")
                     _safe_archive_target(output_dir, member.name)
                     if member.issym() or member.islnk():
                         raise ArchiveExtractionError(f"Archive contains link: {member.name}")
                     if not (member.isfile() or member.isdir()):
                         raise ArchiveExtractionError(f"Archive contains unsupported member: {member.name}")
+                    members.append(member)
+                    total_bytes += member.size
+                _check_archive_budget(members=len(members), total_bytes=total_bytes)
                 tar.extractall(output_dir, members=members)
         logger.info(f"Extracted tar archive to {output_dir}")
     except tarfile.TarError as e:
         raise ArchiveExtractionError(f"Invalid tar file: {e}") from e
+    except ArchiveExtractionError:
+        raise
     except Exception as e:
         raise ArchiveExtractionError(f"Failed to extract tar: {e}") from e
 
@@ -525,23 +618,31 @@ def _expand_tex_includes(tex_file: Path, base_dir: Path) -> str:
 # re-expands; LRU-capped because expanded trees are megabyte-scale strings.
 _EXPANDED_TEX_CACHE: OrderedDict[tuple[str, str, int], str] = OrderedDict()
 _EXPANDED_TEX_CACHE_MAX = 8
+# The cache is hit from asyncio.to_thread workers and from the loop thread;
+# an unsynchronized get/move_to_end/popitem sequence could raise KeyError
+# when two papers expand concurrently.
+_EXPANDED_TEX_CACHE_LOCK = threading.Lock()
 
 
 def _expanded_tex_cached(tex_file: Path, base_dir: Path) -> str:
-    """Memoized :func:`_expand_tex_includes`."""
+    """Memoized :func:`_expand_tex_includes` (thread-safe LRU)."""
     try:
         sig = base_dir.stat().st_mtime_ns
     except OSError:
         sig = 0
     key = (str(tex_file), str(base_dir), sig)
-    hit = _EXPANDED_TEX_CACHE.get(key)
-    if hit is not None:
-        _EXPANDED_TEX_CACHE.move_to_end(key)
-        return hit
+    with _EXPANDED_TEX_CACHE_LOCK:
+        hit = _EXPANDED_TEX_CACHE.get(key)
+        if hit is not None:
+            _EXPANDED_TEX_CACHE.move_to_end(key)
+            return hit
+    # Expansion runs outside the lock: it can take tens of ms and must not
+    # serialize the other papers' threads.
     expanded = _expand_tex_includes(tex_file, base_dir)
-    _EXPANDED_TEX_CACHE[key] = expanded
-    while len(_EXPANDED_TEX_CACHE) > _EXPANDED_TEX_CACHE_MAX:
-        _EXPANDED_TEX_CACHE.popitem(last=False)
+    with _EXPANDED_TEX_CACHE_LOCK:
+        _EXPANDED_TEX_CACHE[key] = expanded
+        while len(_EXPANDED_TEX_CACHE) > _EXPANDED_TEX_CACHE_MAX:
+            _EXPANDED_TEX_CACHE.popitem(last=False)
     return expanded
 
 

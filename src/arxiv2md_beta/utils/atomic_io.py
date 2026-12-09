@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import uuid
 from pathlib import Path
 
@@ -24,6 +25,23 @@ import aiofiles
 
 def _part_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.{uuid.uuid4().hex}.part")
+
+
+def atomic_copy_sync(src: Path, dst: Path) -> None:
+    """Copy *src* to *dst* via a ``.part`` sibling rename.
+
+    A plain ``shutil.copy2`` into a live output path exposes a torn file to
+    concurrent readers; the rename makes the switch atomic like the write
+    helpers above.
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = _part_path(dst)
+    try:
+        shutil.copy2(src, tmp_path)
+        tmp_path.replace(dst)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def atomic_write_text_sync(

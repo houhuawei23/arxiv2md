@@ -1395,3 +1395,87 @@ def test_math_glue_primitives_stripped(builder):
     doc = builder.build(html, arxiv_id="test")
     equation = next(b for b in doc.sections[0].blocks if getattr(b, "type", "") == "equation")
     assert "vskip" not in equation.latex
+
+
+def test_equation_table_path_emits_one_equation_per_row(builder):
+    """Modern ar5iv puts equation groups in <table class="ltx_equation">."""
+    html = """
+    <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+    <table class='ltx_equation ltx_eqn_table'>
+      <tr><td><math><annotation encoding='application/x-tex'>a = 1</annotation></math>
+          <span class='ltx_tag ltx_tag_equation'>(9)</span></td></tr>
+      <tr><td><math><annotation encoding='application/x-tex'>b = 2</annotation></math>
+          <span class='ltx_tag ltx_tag_equation'>(10)</span></td></tr>
+    </table>
+    </section></article>"""
+    doc = builder.build(html, arxiv_id="test")
+    equations = [b for b in doc.sections[0].blocks if getattr(b, "type", "") == "equation"]
+    assert [e.equation_number for e in equations] == ["(9)", "(10)"]
+
+
+def test_equation_group_keeps_unnumbered_middle_row(builder):
+    html = """
+    <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+    <div class='ltx_equation ltx_eqn_align ltx_equationgroup'>
+      <table>
+        <tr><td><math><annotation encoding='application/x-tex'>a = 1</annotation></math>
+            <span class='ltx_tag ltx_tag_equation'>(1)</span></td></tr>
+        <tr><td><math><annotation encoding='application/x-tex'>b = 2</annotation></math></td></tr>
+        <tr><td><math><annotation encoding='application/x-tex'>c = 3</annotation></math>
+            <span class='ltx_tag ltx_tag_equation'>(3)</span></td></tr>
+      </table>
+    </div>
+    </section></article>"""
+    doc = builder.build(html, arxiv_id="test")
+    equations = [b for b in doc.sections[0].blocks if getattr(b, "type", "") == "equation"]
+    assert [e.equation_number for e in equations] == ["(1)", None, "(3)"]
+    assert equations[1].latex == "b = 2"
+
+
+def test_nested_table_caption_does_not_shadow_outer(builder):
+    html = """
+    <figure class="ltx_table" id="S9.T1">
+      <table>
+        <tr><td>
+          <table><caption>Table 9: inner</caption><tr><td>x</td></tr></table>
+        </td></tr>
+      </table>
+      <figcaption>Table 1: outer</figcaption>
+    </figure>"""
+    doc = builder.build(
+        f"<article class='ltx_document'><section class='ltx_section'><h2>T</h2>{html}</section></article>",
+        arxiv_id="test",
+    )
+    table = next(b for b in doc.sections[0].blocks if b.type == "table")
+    assert table.table_id == "table-1"
+    caption_text = " ".join(getattr(inline, "text", "") for inline in table.caption)
+    assert "outer" in caption_text
+
+
+def test_figure_without_graphic_keeps_text_and_caption(builder):
+    """A content-bearing <figure> with no img/svg/object must not vanish."""
+    html = """
+    <figure class="ltx_figure" id="S1.F7">
+      <figcaption>Figure 7: Panel description</figcaption>
+      <p>panel text that used to be dropped</p>
+    </figure>"""
+    doc = builder.build(
+        f"<article class='ltx_document'><section class='ltx_section'><h2>T</h2>{html}</section></article>",
+        arxiv_id="test",
+    )
+    markdown = MarkdownEmitter().emit(doc)
+    assert "panel text" in markdown
+    assert "Panel description" in markdown
+
+
+def test_vector_table_figure_caption_only_stays_dropped(builder):
+    """A table rendered as SVG with nothing but a caption keeps no orphan blockquote."""
+    html = """
+    <figure class="ltx_table" id="S1.T3">
+      <figcaption>Table 3: caption only</figcaption>
+    </figure>"""
+    doc = builder.build(
+        f"<article class='ltx_document'><section class='ltx_section'><h2>T</h2>{html}</section></article>",
+        arxiv_id="test",
+    )
+    assert doc.sections == []

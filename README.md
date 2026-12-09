@@ -225,7 +225,7 @@ from pathlib import Path
 
 from arxiv2md_beta.ingestion import ingest_paper
 from arxiv2md_beta.params import ConvertParams
-from arxiv2md_beta.query import parse_arxiv_input
+from arxiv2md_beta.ingestion.query import parse_arxiv_input
 
 async def main():
     query = parse_arxiv_input("2501.11120")
@@ -388,7 +388,7 @@ src/arxiv2md_beta/
 │   ├── document.py        # DocumentIR / SectionIR / PaperMetadata / AuthorIR / FootnoteIR
 │   ├── blocks.py          # 11 种块节点 + BlockUnion
 │   ├── inlines.py         # 9 种行内节点 + InlineUnion + inlines_to_plain_text
-│   ├── assets.py          # ImageAsset / SvgAsset / OtherAsset
+│   ├── assets.py          # ImageAsset / SvgAsset
 │   ├── visitor.py         # walk() / IRVisitor / NodeCounter 等（_CHILD_SPECS 有守护测试）
 │   ├── builders/          # 前端桥：sources 契约对象 → DocumentIR（唯一允许接触格式的 ir 成员）
 │   │   ├── html.py        #   HTMLBuilder（消费 ParsedArxivHtml，内部调 sources.html.parser）

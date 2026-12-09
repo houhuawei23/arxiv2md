@@ -60,7 +60,13 @@ def is_cache_fresh(path: Path) -> bool:
     ttl = get_settings().cache.ttl_seconds
     if ttl <= 0:
         return True
-    mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+    try:
+        st = path.stat()
+    except OSError:
+        # Deleted between exists() and stat() (concurrent cache sweep): the
+        # correct answer is "not fresh", not an exception aborting the run.
+        return False
+    mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc)
     return (datetime.now(timezone.utc) - mtime).total_seconds() <= ttl
 
 

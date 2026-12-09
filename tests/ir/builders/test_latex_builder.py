@@ -1173,6 +1173,31 @@ Body text.
         assert "\\newcommand{\\tabletextdelta}[2]" in out
         assert "Body text." in out
 
+    def test_optional_arg_with_nested_bracket_is_fully_removed(self):
+        """The optional-argument scanner must track {} depth, not stop at the first ]."""
+        from arxiv2md_beta.ir.builders.latex import _sanitize_tex_for_pandoc
+
+        tex = r"""\newtcbox{\goodbox}[2][title={x [y]}]{colback=red,#1,#2}
+Body text.
+"""
+        out = _sanitize_tex_for_pandoc(tex)
+        assert "goodbox" not in out
+        assert "colback" not in out
+        assert "Body text." in out
+
+    def test_tcblisting_and_newcolumntype_are_removed(self):
+        """More #N-bearing definition families Pandoc rejects."""
+        from arxiv2md_beta.ir.builders.latex import _sanitize_tex_for_pandoc
+
+        tex = r"""\newtcblisting[auto counter]{compressbox}[2][]{title=#2}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+Body text.
+"""
+        out = _sanitize_tex_for_pandoc(tex)
+        assert "compressbox" not in out
+        assert "newcolumntype" not in out
+        assert "Body text." in out
+
     def test_commented_bibitem_does_not_shift_numbers(self):
         tex = r"""\begin{thebibliography}{9}
 % \bibitem{dead} removed
@@ -1183,3 +1208,20 @@ Body text.
         assert mapping["a"] == 1
         assert mapping["b"] == 2
         assert "dead" not in mapping
+
+
+class TestNestedFigureImages:
+    """Images wrapped in Link/Span/subfigure must still be collected."""
+
+    def _figure_srcs(self, tex: str, tmp_path) -> list[str]:
+        (tmp_path / "teaser.png").write_bytes(b"png")
+        doc = LaTeXBuilder().build(tex, arxiv_id="t", base_dir=tmp_path, images_subdir="images")
+        return [il.src for sec in doc.sections for blk in sec.blocks if blk.type == "figure" for il in blk.images]
+
+    def test_image_inside_href_is_collected(self, tmp_path) -> None:
+        tex = (
+            r"\documentclass{article}\begin{document}"
+            r"\begin{figure}\href{https://example.com}{\includegraphics{teaser}}\caption{Fig 1: T}\end{figure}"
+            r"\end{document}"
+        )
+        assert self._figure_srcs(tex, tmp_path) == ["images/teaser.png"]

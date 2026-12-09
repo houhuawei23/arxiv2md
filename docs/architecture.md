@@ -163,11 +163,11 @@ Pydantic v2 discriminated union（`Annotated[... | Field(discriminator="type")]`
 |---|---|
 | `BlockUnion`（11，`ir/blocks.py`） | paragraph, heading, blockquote, list, code, rule, equation, figure, table, algorithm, raw_block |
 | `InlineUnion`（9，`ir/inlines.py`） | text, math, image_ref, break, raw_inline, emphasis, link, superscript, subscript |
-| `AssetUnion`（3，`ir/assets.py`） | image_asset, svg_asset, other_asset |
+| `AssetUnion`（2，`ir/assets.py`） | image_asset, svg_asset |
 | 文档级（`ir/document.py`） | `DocumentIR`（metadata / abstract / front_matter / sections / assets / **footnotes**）、`SectionIR`（title/level/anchor/struct_id/unnumbered/number_prefix/blocks/children）、`PaperMetadata`、`AuthorIR`、`FootnoteIR`（`[^N]:` 脚注定义，1-based 编号 + 内容块，emitter 渲染为文末定义行） |
 
 - `DocumentIR` JSON 往返无损（`model_dump_json` / `model_validate_json`），所有节点按 `type: Literal[...]` 自动分发。
-- `walk()`（`ir/visitor.py`）深度优先遍历，覆盖 abstract / front_matter / sections / bibliography / assets / metadata.authors / footnotes；`_CHILD_SPECS` 由 `test_child_specs_cover_all_container_types` 守护。内置 `NodeCounter`、`TextCollector`。
+- `walk()`（`ir/visitor.py`）深度优先遍历，覆盖 abstract / front_matter / sections / assets / metadata.authors / footnotes；`_CHILD_SPECS` 由 `test_child_specs_cover_every_child_field` 守护。内置 `NodeCounter`、`TextCollector`。
 
 ## 后处理（单次，emission 层）
 
@@ -177,7 +177,7 @@ sidecar 拆分（main / references / appendix）由 `split_ir_sections` 在 IR �
 
 ## 网络层
 
-- `network/http.py`：共享 `httpx.AsyncClient` 单例。`get_http_client()` 检测 event loop 变化并重建；`close_http_client()` / `run_async(coro)` 顶层优雅关闭；`async_http_client()` async-with 上下文。代理读 `HTTP_PROXY` / `HTTPS_PROXY`。
+- `network/http.py`：共享 `httpx.AsyncClient` 单例。`get_http_client()` 检测 event loop 变化并重建；`close_http_client()` / `run_async(coro)` 顶层优雅关闭；代理读 `HTTP_PROXY` / `HTTPS_PROXY`。
 - `network/retry.py`：**统一重试原语**（audit6 合并了原先五处语义各异的内联循环）。`request_with_retries(url, label, not_found=…)` —— `not_found` 哨兵区分「确认 404」与「重试耗尽」；`strict_http_retry_loop`；`compute_backoff` 指数退避 + 抖动；`retry_status_codes` / `non_retryable_status_codes` 可配置（默认 403/410/451 不重试）。
 - `network/download.py`：唯一下载原语。`fetch_text_with_retries` / `download_file_with_retries`（流式 `.part` 缓存写、mtime TTL 缓存）、`with_mirror_fallback`（arXiv 404/限流时回退 `export.arxiv.org`，`http.mirror_on_404` / `mirror_on_rate_limit`）、`raise_for_arxiv_status`。
 - `network/crossref_api.py`：DOI 元数据富化，磁盘缓存（`cache.dir/crossref/`，SHA256 键，`cache.ttl_seconds` TTL）。**正负双缓存**：命中缓存 `metadata`；确认 404 也缓存（`metadata: null`，`_CACHED_MISS` 哨兵），TTL 内不再请求；重试耗尽/网络故障**不**缓存（下次可重试）。`is_arxiv_doi` 前缀匹配跳过 arXiv DOI。
@@ -238,6 +238,9 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 - **后处理单次单层**：emission 层 `finalize_markdown`；CLI finalize 不再后处理。
 - **命名方案显式传递**：`create_paper_output_dir(..., naming_scheme=...)` 由调用方传入；目录名与文件名共用同一方案，不在两层各自回退 settings。
 - **IR 子节点表守卫**：`ir/visitor.py::_CHILD_SPECS` 与 pydantic 字段由 `tests/ir/test_visitor.py` 反射对账；新增可递归字段漏登记即测试失败。
+- **锚点闭包守卫**：`tests/ir/test_anchor_closure.py` 断言每个内部链接目标都有对应 `<a id>` 且锚点唯一；同一测试覆盖「锚点被丢弃 / 未去重 / 嵌套容器未重定向」整族问题。
+- **参数穿线守卫**：`tests/test_flag_threading.py` 用 AST 断言 `create_paper_output_dir` 的每个调用点都传 `naming_scheme`；新增调用点漏传即失败。
+- **LaTeX 掩码单一来源**：verbatim/注释的忽略区间统一由 `utils/latex_mask.py::build_latex_ignored_mask` 提供，include resolver 与 Pandoc builder 不得各写一份。
 - **包间依赖守卫**：`tests/test_architecture_deps.py` 解析真实 import，断言无环、低层不倒置依赖高层。
 - **重试语义单一来源**：`network/retry.py`；「确认 404」与「重试耗尽」用哨兵区分，负缓存只吃前者。
 - **`SCHEMA_VERSION` 单一源**：`ir/emitters/json_emitter.py` 模块常量（唯一消费者即 emitter 自身）。
@@ -251,3 +254,13 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 - `ir/builders/latex.py` 若干处 mypy 宽松（pandoc AST `Any`，需 TypedDict 化）。
 - `_SETTINGS` 全局被 network/images 等 lookup（功能正确；全量 DI 需改大量签名 + 测试夹具，评估后故意保留）。
 - 评估过、**故意不做**的项（低收益/高风险，勿轻易重开）：orchestrator 构造注入 vs contextvar 的双通道配置；脚注定义就近放置（caption 内）；emitter 对代码块尾部空白的行为改动。
+
+### 待办（2026-12-09 第二轮审计中已确认、尚未修复）
+
+按来源分列，严重度自评；修复时优先补对应守卫测试。
+
+- **CLI / 落盘**：web 分支绕过 finalize，`--emit-result-json` / `--no-front-matter` / `--concurrency` 被静默忽略；`--linked-citations` 在默认 `include_anchors=false` 下是 no-op；幂等判定没有完成哨兵（主文件写完、sidecar/manifest 未写时崩溃会被当成功）；本地归档的 UUID 缓存目录永不命中且无限累积；单篇 `paper.manifest.json` 非原子写；目录名碰撞后缀可能超过 NAME_MAX；persist 的 tiktoken/结构体检/JSON 写盘仍在事件循环上。
+- **Web**：页面与图片响应仍是全量缓冲（图片已限 64 MiB，页面未限流式上限）；图片 URL 可指向任意主机（未限制私有网段，CLI 场景风险较低）。
+- **Builders**：LaTeX 表格单元只保留 `Plain`/`Para` 块（列表/嵌套表丢失）；HTML list item 中的 `span.ltx_p` 被拆成多个段落；HTML 脚注内的块级子内容退化为 raw inline；HTML figure 的 caption fallback 仍可能取到嵌套面板题注；`_consumed_svg_ids` 存 `id()` 整数，理论上可被回收复用；`_meta_to_text` 对未处理的 MetaValue 输出 Python repr；abstract 的 `$` 与 `\cite` 在 LaTeX 文本扁平化中丢失。
+- **Sources / Network**：元数据超时会丢弃已取得的 Atom 元数据；`svg_repair` 基于正则、单个畸形 `<svg>` 会让后续修复全部停止；HTML completeness 检测存在误报（正文讨论宏）与漏报（宏在 `<pre>` 内）；TeX 读取 `errors="ignore"` 会静默丢非 UTF-8 字符；`request_with_retries` 仍会重试 `UnsupportedProtocol`/`TooManyRedirects` 等确定性错误。
+- **测试**：HTML（默认解析路径）与 web 抽取没有 golden 快照；`ingestion/local.py`、`ingestion/local_html.py`、`images.process_images_async`、`web/browser.py` 覆盖率低；`tests/benchmarks` 默认不跑。

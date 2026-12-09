@@ -97,6 +97,32 @@ def test_compute_backoff_matches_exponential_shape() -> None:
 
 
 @respx.mock
+async def test_tex_source_404_is_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A deterministic /src/ 404 must not burn the retry budget (one attempt per host)."""
+    from arxiv2md_beta.network import retry as retry_mod
+    from arxiv2md_beta.sources.latex import tex_source
+
+    sleeps: list[float] = []
+
+    async def _record(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(retry_mod.asyncio, "sleep", _record)
+    monkeypatch.setattr(tex_source, "cache_dir_for", lambda arxiv_id, version: tmp_path / "cache")
+
+    origin = respx.get("https://arxiv.org/src/2501.12345").mock(return_value=Response(404, text="not found"))
+    mirror = respx.get("https://export.arxiv.org/src/2501.12345").mock(return_value=Response(404, text="not found"))
+
+    with pytest.raises(tex_source.TexSourceNotFoundError) as excinfo:
+        await tex_source.fetch_and_extract_tex_source("2501.12345", use_cache=False)
+
+    assert excinfo.value.status_code == 404
+    assert origin.call_count == 1
+    assert mirror.call_count == 1
+    assert sleeps == [], f"404 must not back off, got {sleeps}"
+
+
+@respx.mock
 async def test_pdf_download_survives_garbage_content_length(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A malformed Content-Length header must not kill the PDF download."""
     _no_sleep(monkeypatch)

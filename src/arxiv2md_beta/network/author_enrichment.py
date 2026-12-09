@@ -147,9 +147,10 @@ async def fetch_abs_html(base_id: str) -> str | None:
     with exponential backoff). Previously single-shot with a bare
     ``except Exception`` that swallowed programming errors as network failures.
     """
-    h = get_settings().http
+    s = get_settings()
+    h = s.http
     r = await request_with_retries(
-        f"https://arxiv.org/abs/{base_id}",
+        s.urls.arxiv_abs_template.format(base_id=base_id),
         headers={"User-Agent": h.user_agent},
         timeout=httpx.Timeout(h.fetch_timeout_s),
         label=f"abs page {base_id}",

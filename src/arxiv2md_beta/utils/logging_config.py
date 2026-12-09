@@ -26,6 +26,7 @@ from loguru._logger import Logger
 
 from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.config.schema import AppSettings
+from arxiv2md_beta.utils.urls import redact_sensitive_query
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -52,17 +53,6 @@ _VALUE_OPTS = {
     "--concurrency",
     "-c",
 }
-
-
-_SENSITIVE_QUERY_RE = re.compile(
-    r"([?&](?:token|access_token|auth|key|api_key|apikey|secret|signature|sig|sn)=)[^&\s]+",
-    re.IGNORECASE,
-)
-
-
-def redact_sensitive_query(text: str) -> str:
-    """Mask credential-bearing query parameters before logging a command line."""
-    return _SENSITIVE_QUERY_RE.sub(r"\1***", text)
 
 
 def sanitize_label(raw: str, *, max_length: int = 60) -> str:

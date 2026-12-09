@@ -14,12 +14,11 @@ from dataclasses import dataclass
 from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
 
 from arxiv2md_beta.exceptions import UserInputError
+from arxiv2md_beta.utils.urls import SENSITIVE_QUERY_KEYS as _SENSITIVE_QUERY_KEYS
 
 WEB_WECHAT = "wechat"
 WEB_ZHIHU = "zhihu"
 WEB_PAGE = "webpage"
-
-_KINDS = (WEB_WECHAT, WEB_ZHIHU, WEB_PAGE)
 
 
 @dataclass(frozen=True)
@@ -72,9 +71,6 @@ def parse_web_input(input_text: str, kind: str | None = None) -> WebQuery:
 # Signed/share URLs carry credentials in the query string. The identity is
 # persisted in ``.arxiv2md-paper`` inside the output directory, so keeping
 # ``?token=...`` there leaked a live secret into the product tree.
-_SENSITIVE_QUERY_KEYS = frozenset(
-    {"token", "access_token", "auth", "key", "api_key", "apikey", "secret", "signature", "sig", "sn"}
-)
 
 
 def identity_for_web_url(url: str) -> str:

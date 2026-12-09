@@ -162,6 +162,7 @@ def _resolve_output_filename(
             source=source,
             short=short,
             max_basename_length=s.output_naming.max_md_basename_length,
+            naming_scheme=naming_scheme,
             settings=s,
         )
         return f"{basename}.md"
@@ -212,6 +213,7 @@ async def pdf_fallback_output(
         source=params.source,
         short=params.short,
         identity=query.arxiv_id,
+        naming_scheme=params.naming_scheme,
     )
     pdf_path = paper_output_dir / f"{paper_output_dir.name}.pdf"
     # Best-effort, same contract as _download_pdf_to: the TeX conversion
@@ -219,13 +221,16 @@ async def pdf_fallback_output(
     # deal — a failed PDF download must not surface as a raw NetworkError
     # (exit 3) from a function whose caller expects the directory anyway
     # (audit6 B9).
-    try:
-        await fetch_arxiv_pdf(
-            query.arxiv_id, pdf_path, query.version, use_cache=not params.no_cache, disable_tqdm=params.no_progress
-        )
-        logger.info(f"PDF downloaded to: {pdf_path}")
-    except (httpx.RequestError, httpx.HTTPStatusError, OSError, NetworkError) as e:
-        logger.warning(f"PDF fallback download failed: {e}")
+    if not params.download_pdf:
+        logger.info("Skipping PDF fallback download (--skip-pdf-download)")
+    else:
+        try:
+            await fetch_arxiv_pdf(
+                query.arxiv_id, pdf_path, query.version, use_cache=not params.no_cache, disable_tqdm=params.no_progress
+            )
+            logger.info(f"PDF downloaded to: {pdf_path}")
+        except (httpx.RequestError, httpx.HTTPStatusError, OSError, NetworkError) as e:
+            logger.warning(f"PDF fallback download failed: {e}")
 
     manifest = build_paper_manifest(
         arxiv_id=query.arxiv_id,

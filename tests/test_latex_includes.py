@@ -83,3 +83,26 @@ class TestIncludePathContainment:
         main = base / "main.tex"
         main.write_text("\\input{sub/part.tex}\n", encoding="utf-8")
         assert "PART" in resolve_latex_includes(main, base)
+
+
+class TestVerbatimAndCommentSafety:
+    r"""Verbatim bodies and comments are literal material.
+
+    A commented ``\end{figure}`` used to pop the live stack (so the real
+    ``\end`` got commented out), and ``\input``/``\end`` shown as code inside
+    ``verbatim`` used to be expanded or rewritten.
+    """
+
+    def test_orphan_fixer_ignores_env_tokens_inside_verbatim(self) -> None:
+        tex = "\\begin{verbatim}\n\\begin{itemize}\n\\end{verbatim}\n"
+        assert _fix_orphan_ends(tex) == tex
+
+    def test_commented_end_does_not_pop_live_stack(self) -> None:
+        tex = "\\begin{figure}\n% \\end{figure}\n\\end{figure}\n"
+        out = _fix_orphan_ends(tex)
+        assert out.split("\n")[2] == "\\end{figure}", out
+
+    def test_input_inside_verbatim_is_not_expanded(self, tmp_path: Path) -> None:
+        _write(tmp_path, "main.tex", "\\begin{verbatim}\n\\input{main}\n\\end{verbatim}\n")
+        out = resolve_latex_includes(tmp_path / "main.tex", tmp_path)
+        assert "\\input{main}" in out

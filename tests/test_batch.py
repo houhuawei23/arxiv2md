@@ -273,7 +273,7 @@ async def test_pdf_only_dir_not_recorded_as_ok(tmp_path: Path) -> None:
         async def arecord(self, **kwargs) -> None:
             self.record(**kwargs)
 
-        async def flush(self) -> None:
+        def flush(self) -> None:
             return None
 
     lines = ["1234.5678"]

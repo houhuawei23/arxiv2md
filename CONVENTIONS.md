@@ -49,7 +49,8 @@
 - 集成测试若未关 `use_cache` 可能命中 `~/.cache/arxiv2md-beta` 真实缓存从而绕过 `respx` mock；相关用例对 `fetch_arxiv_html` 用 `use_cache=False`。
 - 静态门禁：`ruff check` / `ruff format --check` / `mypy`；`git config core.hooksPath .githooks` 启用提交门禁（gitleaks + pre-commit + ruff + mypy）。hooksPath 不随仓库分发，新 clone 后需手动执行一次。
 - 发版：只在 `pyproject.toml` 改 version → `uv sync` → 重装用户级（详见 `docs/OPERATIONS.md`）；`CHANGELOG.md` 记录用户可见变更。
-- 结构防线（随缺陷类型固化）：`tests/ir/test_visitor.py`（IR 字段对账）、`tests/test_architecture_deps.py`（依赖无环/分层）、`tests/test_markdown_structure.py`（产物裸 HTML/缺失图/残留宏等）、`tests/ir/builders/test_html_builder.py`（未识别标签不得裸露为 RawBlock）。修一类缺陷时优先补一条该类不变式测试，而非只补单点用例。
+- 结构防线（随缺陷类型固化）：`tests/ir/test_visitor.py`（IR 字段对账）、`tests/test_architecture_deps.py`（依赖无环/分层）、`tests/test_markdown_structure.py`（产物裸 HTML/缺失图/残留宏等）、`tests/ir/builders/test_html_builder.py`（未识别标签不得裸露为 RawBlock）、`tests/ir/test_anchor_closure.py`（内部链接目标必须有锚点且锚点唯一）、`tests/test_flag_threading.py`（CLI 参数必须穿到消费层）。修一类缺陷时优先补一条该类不变式测试，而非只补单点用例。
+- verbatim/注释区间统一用 `utils/latex_mask.py::build_latex_ignored_mask`，不得在 sources 或 builders 各写一份掩码实现。
 
 ## 四、边界与禁令
 

@@ -113,46 +113,35 @@ class TestFetchArxivHtml:
 
     @pytest.mark.asyncio
     async def test_fetch_retry_on_server_error(self, tmp_path, monkeypatch):
-        """Test retry on 5xx errors."""
-        from arxiv2md_beta import config as settings_module
+        """A 5xx is retried; a later 200 succeeds (test profile: 1 retry)."""
+        from arxiv2md_beta.network import fetch as fetch_mod
+        from arxiv2md_beta.network import retry as retry_mod
 
-        call_count = 0
+        sleeps: list[float] = []
 
-        def mock_get_settings():
-            class MockHttp:
-                fetch_max_retries = 2
-                fetch_backoff_s = 0.01  # Fast for testing
-                fetch_timeout_s = 10.0
-                retry_status_codes = [500, 502, 503, 504]
-                user_agent = "test"
+        async def _record(delay: float) -> None:
+            sleeps.append(delay)
 
-            class MockCache:
-                ttl_seconds = 86400
-
-            class MockSettings:
-                def resolved_cache_path(self):
-                    return tmp_path
-
-                http = MockHttp()
-                cache = MockCache()
-
-            return MockSettings()
-
-        monkeypatch.setattr(settings_module, "get_settings", mock_get_settings)
+        monkeypatch.setattr(retry_mod.asyncio, "sleep", _record)
+        monkeypatch.setattr(fetch_mod, "cache_dir_for", lambda arxiv_id, version: tmp_path)
 
         with respx.mock:
+            route = respx.get("https://arxiv.org/html/2501.12345").mock(
+                side_effect=[
+                    Response(503, text="Service unavailable"),
+                    Response(200, text="<html>Success</html>", headers={"content-type": "text/html"}),
+                ]
+            )
+            text = await fetch_mod.fetch_arxiv_html(
+                "https://arxiv.org/html/2501.12345",
+                arxiv_id="2501.12345",
+                version=None,
+                use_cache=False,
+            )
 
-            def side_effect(request):
-                nonlocal call_count
-                call_count += 1
-                if call_count < 3:
-                    return Response(503, text="Service unavailable")
-                return Response(200, text="<html>Success</html>")
-
-            respx.get("https://arxiv.org/html/2501.12345").side_effect = side_effect
-
-            # This should eventually succeed after retries
-            # Note: Actual retry logic is in _fetch_with_retries
+        assert "Success" in text
+        assert route.call_count == 2
+        assert len(sleeps) == 1
 
 
 class TestParseArxivInput:

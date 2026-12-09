@@ -155,6 +155,7 @@ async def _ingest_latex_archive(
         source=params.source,
         short=params.short,
         identity=str(query.archive_path.resolve()),
+        naming_scheme=params.naming_scheme,
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
     arxiv_id = query.archive_path.stem
@@ -219,6 +220,7 @@ async def _ingest_html_archive(
         source=params.source,
         short=params.short,
         identity=str(query.archive_path.resolve()),
+        naming_scheme=params.naming_scheme,
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
     arxiv_id = query.archive_path.stem

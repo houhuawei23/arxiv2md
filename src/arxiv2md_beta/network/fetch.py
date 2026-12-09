@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import shutil
 from pathlib import Path
 
 import httpx
@@ -27,7 +26,7 @@ from arxiv2md_beta.network.download import (
     with_mirror_fallback,
 )
 from arxiv2md_beta.utils.arxiv_ids import strip_version
-from arxiv2md_beta.utils.atomic_io import atomic_write_text
+from arxiv2md_beta.utils.atomic_io import atomic_copy_sync, atomic_write_text
 
 
 async def fetch_arxiv_html(
@@ -149,7 +148,7 @@ async def fetch_arxiv_pdf(
             cache_path.unlink(missing_ok=True)
         else:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(shutil.copy2, cache_path, output_path)
+            await asyncio.to_thread(atomic_copy_sync, cache_path, output_path)
             logger.debug(f"Using cached PDF for {arxiv_id}")
             return output_path
 
@@ -168,7 +167,7 @@ async def fetch_arxiv_pdf(
             cache_path.unlink(missing_ok=True)
             raise NonRetryableNetworkError(f"Downloaded PDF is not a PDF file: {url}")
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.copy2, cache_path, output_path)
+        await asyncio.to_thread(atomic_copy_sync, cache_path, output_path)
         return output_path
 
     return await with_mirror_fallback(pdf_url, describe="PDF download", fetch=download_from)

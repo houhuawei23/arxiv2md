@@ -83,6 +83,10 @@ class UrlsSection(BaseModel):
         "404s or rate-limits. Empty string disables mirror retries.",
     )
     ar5iv_html_base: str
+    arxiv_abs_template: str = Field(
+        default="https://arxiv.org/abs/{base_id}",
+        description="Canonical abs-page endpoint used for author hints.",
+    )
     arxiv_api_query_template: str
     arxiv_api_search_template: str = Field(
         default=(

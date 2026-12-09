@@ -340,6 +340,7 @@ class IngestionOrchestrator:
             source=self.params.source,
             short=self.params.short,
             identity=self._query.arxiv_id,
+            naming_scheme=self.params.naming_scheme,
         )
 
         summary_lines = [f"# Title: {title}", f"- ArXiv: {self._query.arxiv_id}"]
@@ -534,6 +535,7 @@ class IngestionOrchestrator:
             source=self.params.source,
             short=self.params.short,
             identity=self._query.arxiv_id,
+            naming_scheme=self.params.naming_scheme,
         )
         self._images_dir = self._paper_output_dir / self._images_dir_name
         self._images_dir.mkdir(parents=True, exist_ok=True)

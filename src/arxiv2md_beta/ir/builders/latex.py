@@ -57,6 +57,7 @@ from arxiv2md_beta.ir.inlines import (
     inlines_to_plain_text,
 )
 from arxiv2md_beta.ir.resolvers import ImageResolver
+from arxiv2md_beta.utils.latex_mask import build_latex_ignored_mask
 from arxiv2md_beta.utils.text import macro_brace_group
 
 
@@ -137,7 +138,9 @@ _GLUE_STRIP_RE = re.compile(r"\\(?:v|h|m)skip(?:\s*\{[^{}]*\})?")
 # observed on 24/181 cached TeX sources). The definitions are presentation
 # sugar only; dropping them lets Pandoc parse the article body.
 _HOSTILE_MACRO_DEF_RE = re.compile(
-    r"\\(?:newtcolorbox|renewtcolorbox|NewTColorBox|newtcbox|algrenewcommand|algnewcommand)\b"
+    r"\\(?:newtcolorbox|renewtcolorbox|NewTColorBox|RenewTColorBox|newtcbox|renewtcbox|"
+    r"newtcblisting|renewtcblisting|newtcbtheorem|DeclareTColorBox|newcolumntype|"
+    r"algrenewcommand|algnewcommand)\b"
 )
 _DEF_WITH_PARAMS_RE = re.compile(r"\\def\s*(\\[A-Za-z@]+)")
 
@@ -173,50 +176,21 @@ def _ref_entry_placeholder() -> ParagraphIR:
 _IF_TOKEN_RE = re.compile(r"\\unless\s*\\if[a-zA-Z@0-9]*|\\if[a-zA-Z@0-9]*")
 _SCAN_TOKEN_RE = re.compile(r"\\unless\s*\\if[a-zA-Z@0-9]*|\\if[a-zA-Z@0-9]*|\\else|\\or|\\fi")
 
-# Regions whose content is literal, not TeX control flow: verbatim-like
-# environments and \verb arguments. A \if0 inside them must be left alone
-# (audit5 C4).
-_VERBATIM_ENV_RE = re.compile(r"\\begin\{(verbatim\*?|lstlisting|minted)\}.*?\\end\{\1\}", re.DOTALL)
-_VERB_RE = re.compile(r"\\verb\*?([^a-zA-Z\s])(.*?)\1", re.DOTALL)
+# Regions whose content is literal, not TeX control flow (verbatim-like
+# environments, \verb arguments, comments) are handled by the shared mask in
+# arxiv2md_beta.utils.latex_mask (audit5 C4; single-sourced with the include
+# resolver so the two layers cannot drift).
 
 logger = logging.getLogger(__name__)
-
-
-def _backslash_run_length(line: str, i: int) -> int:
-    """Number of consecutive backslashes immediately before position *i*."""
-    j = i - 1
-    while j >= 0 and line[j] == "\\":
-        j -= 1
-    return i - 1 - j
 
 
 def _build_ignored_mask(tex: str) -> bytearray:
     r"""Byte mask marking positions the conditional scanner must not inspect.
 
-    Two sources, in order (comment detection must skip verbatim material):
-
-    - verbatim spans: ``verbatim``/``verbatim*``/``lstlisting``/``minted``
-      environments and ``\\verb`` arguments — ``%`` and ``\\if`` are literal;
-    - TeX comments: from the first unescaped ``%`` on a line to EOL. A ``%``
-      preceded by an *even* backslash run starts a comment (``\\%`` is the
-      literal percent, ``\\\\%`` is a control symbol plus a live comment).
+    Delegates to :func:`arxiv2md_beta.utils.latex_mask.build_latex_ignored_mask`
+    (verbatim spans first, then TeX comments).
     """
-    mask = bytearray(len(tex))
-    for pattern in (_VERBATIM_ENV_RE, _VERB_RE):
-        for m in pattern.finditer(tex):
-            for k in range(m.start(), min(m.end(), len(tex))):
-                mask[k] = 1
-    line_start = 0
-    for line in tex.splitlines(keepends=True):
-        for i, ch in enumerate(line):
-            if ch != "%" or mask[line_start + i]:
-                continue
-            if _backslash_run_length(line, i) % 2 == 0:
-                for k in range(line_start + i, line_start + len(line)):
-                    mask[k] = 1
-                break
-        line_start += len(line)
-    return mask
+    return build_latex_ignored_mask(tex)
 
 
 def _is_false_conditional(token: str) -> bool:
@@ -317,6 +291,30 @@ def _strip_glue_primitives(tex: str) -> str:
     return "".join(out)
 
 
+def _balanced_bracket_end(tex: str, start: int) -> int | None:
+    """Index just past the ``]`` matching ``tex[start] == '['``, honouring ``{}``.
+
+    ``tex.find("]")`` stopped at a ``]`` inside an optional argument's brace
+    group (``[2][title={x [y]}]``), leaving a dangling ``}]{...}`` body that
+    made Pandoc abort.
+    """
+    depth = 0
+    i = start + 1
+    while i < len(tex):
+        c = tex[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
+        elif c == "]" and depth == 0:
+            return i + 1
+        i += 1
+    return None
+
+
 def _drop_hostile_macro_definitions(tex: str) -> str:
     """Remove style-macro definitions Pandoc cannot parse (``#1`` bodies)."""
     ignored = _build_ignored_mask(tex)
@@ -337,10 +335,10 @@ def _drop_hostile_macro_definitions(tex: str) -> str:
                     break
                 end = j = group[1] + 1
             elif k < len(tex) and tex[k] == "[":
-                close = tex.find("]", k)
-                if close < 0:
+                close = _balanced_bracket_end(tex, k)
+                if close is None:
                     break
-                end = j = close + 1
+                end = j = close
             else:
                 break
         if end > m.end():
@@ -413,6 +411,16 @@ def _sanitize_tex_for_pandoc(tex_content: str) -> str:
     tex = _strip_glue_primitives(tex)
     tex = _strip_false_conditionals(tex)
     return tex
+
+
+def _collect_inline_images(inlines: list, out: list[ImageRefIR]) -> None:
+    """Collect every ImageRefIR reachable from *inlines* (through Link/Span/...)."""
+    for inline in inlines:
+        if isinstance(inline, ImageRefIR):
+            out.append(inline)
+        nested = getattr(inline, "inlines", None)
+        if nested:
+            _collect_inline_images(list(nested), out)
 
 
 class LaTeXBuilder(IRBuilder):
@@ -1311,12 +1319,19 @@ class LaTeXBuilder(IRBuilder):
 
         images: list[ImageRefIR] = []
         for blk in body_blocks if isinstance(body_blocks, list) else []:
-            if isinstance(blk, dict) and blk.get("t") in ("Plain", "Para"):
-                # Process all inlines (handles Span-wrapped Images)
+            if not isinstance(blk, dict):
+                continue
+            if blk.get("t") in ("Plain", "Para"):
                 inlines = self._inlines_from_pandoc(blk.get("c", []) if isinstance(blk.get("c"), list) else [])
-                for inline in inlines:
-                    if isinstance(inline, ImageRefIR):
-                        images.append(inline)
+                # Nested inline containers (Link/Span/Emphasis around the
+                # image) used to be skipped: only top-level ImageRefIR counted.
+                _collect_inline_images(inlines, images)
+            elif blk.get("t") == "Figure":
+                # Subfigures: merge their images and captions into the parent.
+                nested = self._build_figure_from_pandoc(blk.get("c"))
+                if isinstance(nested, FigureIR):
+                    images.extend(nested.images)
+                    caption_inlines.extend(nested.caption)
 
         return FigureIR(
             images=images,

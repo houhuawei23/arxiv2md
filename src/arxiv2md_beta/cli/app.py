@@ -61,6 +61,7 @@ from arxiv2md_beta.cli.runner import (
 from arxiv2md_beta.config import ConfigurationError, get_settings, load_settings
 from arxiv2md_beta.exceptions import Arxiv2mdError
 from arxiv2md_beta.utils.logging_config import configure_logging, get_logger, log_run_result
+from arxiv2md_beta.utils.urls import redact_sensitive_query
 
 app = typer.Typer(
     name="arxiv2md-beta",
@@ -80,9 +81,9 @@ def _version_callback(show_version: bool) -> None:
 def _handle_command_error(logger: Logger, exc: BaseException) -> NoReturn:
     """Map typed errors to exit codes; generic exceptions exit with 1."""
     if isinstance(exc, Arxiv2mdError):
-        logger.error(f"Error: {exc}")
+        logger.error(f"Error: {redact_sensitive_query(str(exc))}")
         raise typer.Exit(code=exc.exit_code) from exc
-    logger.error(f"Error: {exc}")
+    logger.error(f"Error: {redact_sensitive_query(str(exc))}")
     raise typer.Exit(code=1) from exc
 
 

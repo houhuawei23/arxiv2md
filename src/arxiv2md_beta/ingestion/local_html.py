@@ -58,6 +58,7 @@ async def ingest_local_html(
         source=source,
         short=params.short,
         identity=str(query.html_path.resolve()),
+        naming_scheme=params.naming_scheme,
     )
     images_dir_name = get_settings().cli_defaults.images_subdir
     arxiv_id = query.html_path.stem

@@ -127,3 +127,44 @@ async def test_fresh_extract_reverifies_after_swap(tmp_path, monkeypatch) -> Non
     assert rebase_calls["n"] == 2, "first swap raced a concurrent rmtree; must re-extract once"
     assert info.main_tex_file is not None and info.main_tex_file.exists()
     assert info.extracted_dir == cache_dir / "tex_extracted"
+
+
+async def test_refreshed_tarball_invalidates_old_extract(tmp_path: Path, monkeypatch) -> None:
+    """A fresh tarball whose extraction failed must not serve the previous extract.
+
+    The extract is tagged with the tarball's size+mtime; a mismatch forces a
+    local re-extract (no re-download, no stale v1 images/affiliations).
+    """
+    import io
+    import tarfile
+
+    import respx
+
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    monkeypatch.setattr(tex_source, "cache_dir_for", lambda arxiv_id, version: cache_dir)
+
+    tarball = cache_dir / "tex_source.tar.gz"
+    extracted = cache_dir / "tex_extracted"
+    extracted.mkdir()
+    (extracted / "main.tex").write_text("OLD VERSION", encoding="utf-8")
+    tarball.write_bytes(b"old tarball")
+    tex_source._write_extract_stamp(tarball, extracted)
+    assert tex_source._extract_matches_tarball(tarball, extracted)
+
+    def _write_tar(content: str) -> None:
+        with tarfile.open(tarball, "w:gz") as tar:
+            data = content.encode()
+            member = tarfile.TarInfo("main.tex")
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+
+    # v2 lands, its extraction "fails": the old extract is still on disk.
+    _write_tar("NEW VERSION")
+    assert not tex_source._extract_matches_tarball(tarball, extracted)
+
+    with respx.mock:  # no routes: any network attempt fails the test
+        info = await tex_source.fetch_and_extract_tex_source("2501.12345", use_cache=True)
+
+    assert info.main_tex_file is not None
+    assert info.main_tex_file.read_text(encoding="utf-8") == "NEW VERSION"

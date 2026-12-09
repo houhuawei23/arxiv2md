@@ -38,6 +38,7 @@ urls:
   ar5iv_html_base: "https://ar5iv.labs.arxiv.org/html"
   # Use HTTPS for export.arxiv.org (avoids 301 redirect)
   arxiv_api_query_template: "https://export.arxiv.org/api/query?id_list={base_id}"
+  arxiv_abs_template: "https://arxiv.org/abs/{base_id}"
   arxiv_pdf_template: "https://arxiv.org/pdf/{base_id}.pdf"
   arxiv_src_template: "https://arxiv.org/src/{arxiv_id}"
   crossref_works_template: "https://api.crossref.org/works/{doi}"

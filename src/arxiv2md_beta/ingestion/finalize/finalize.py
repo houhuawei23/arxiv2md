@@ -492,6 +492,9 @@ def finalize_ingestion_output(
         abstract=m.abstract_text,
         paper_output_dir=ctx.paper_output_dir,
         structured_export=structured_export,
+        # Typed field, not just ``extra``: persistence reads it for the
+        # manifest and the classic naming scheme.
+        submission_date=ctx.extra_metadata.get("submission_date"),
         extra=ctx.extra_metadata,
     )
     return result, metadata

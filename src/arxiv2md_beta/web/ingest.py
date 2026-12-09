@@ -35,6 +35,7 @@ from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.utils.atomic_io import atomic_write_bytes_sync, atomic_write_text_sync
 from arxiv2md_beta.utils.logging_config import get_logger
+from arxiv2md_beta.utils.urls import redact_sensitive_query
 from arxiv2md_beta.web.constants import CHROME_USER_AGENT
 from arxiv2md_beta.web.urls import (
     WEB_WECHAT,
@@ -50,6 +51,9 @@ logger = get_logger()
 # are public (no login), a desktop Chrome UA + empty Referer is enough.
 _CHROME_UA = CHROME_USER_AGENT
 _DOWNLOAD_CONCURRENCY = 8
+# Per-image cap: image URLs come from untrusted article content, so a
+# multi-GB "image" must not be buffered into memory.
+_MAX_IMAGE_BYTES = 64 * 1024 * 1024
 
 _EXT_BY_WX_FMT = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "gif": "gif", "webp": "webp", "svg": "svg"}
 _MAGIC_EXTS = ((b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF8", "gif"), (b"RIFF", "webp"), (b"<svg", "svg"))
@@ -88,10 +92,13 @@ async def ingest_web_article(params: ConvertParams, query: WebQuery, base_output
     article_dir = _claim_paper_output_dir(
         base_output_dir, slugify_web_title(article.title), identity_for_web_url(query.url)
     )
-    images_dir = article_dir / "images"
-    images_dir.mkdir(parents=True, exist_ok=True)
-
-    article.markdown = await _localize_images(article.markdown, images_dir, base_url=query.url)
+    if params.no_images:
+        # Same switch as the paper path: keep remote image URLs, download nothing.
+        logger.debug("[web] --no-images: keeping remote image URLs")
+    else:
+        images_dir = article_dir / "images"
+        images_dir.mkdir(parents=True, exist_ok=True)
+        article.markdown = await _localize_images(article.markdown, images_dir)
     await asyncio.to_thread(_write_output, article_dir, article)
 
     logger.info(f"[web] {article.title!r} → {article_dir}")
@@ -176,10 +183,15 @@ def _extract_wechat(html: str, url: str) -> WebArticle:
         tag.decompose()
     for img in root.find_all("img"):
         src = img.get("data-src") or img.get("src") or ""
+        alt = img.get("alt") or ""
         img.attrs = {"src": _absolutize(src, url)}
+        if alt:
+            img["alt"] = alt
     for pre in root.find_all("pre"):  # WeChat code-snippet blocks → fenced code
         lang = pre.get("data-lang") or ""
-        code = BeautifulSoup((pre.find("code") or pre).get_text(), "lxml").get_text()
+        # get_text() already decodes entities; re-parsing it as HTML ate
+        # anything that looked like a tag (#include <vector>, a<b).
+        code = (pre.find("code") or pre).get_text()
         fresh = soup.new_tag("pre")
         if lang:
             fresh["data-lang"] = lang
@@ -234,7 +246,10 @@ def _extract_zhihu(html: str, url: str) -> WebArticle:
 
     for img in root.find_all("img"):
         src = img.get("data-original") or img.get("data-actualsrc") or img.get("src") or ""
+        alt = img.get("alt") or ""
         img.attrs = {"src": _absolutize(src, url)}
+        if alt:
+            img["alt"] = alt
 
     markdown = _soup_to_markdown(root)
     # Math went through conversion as placeholders so markdownify's escaping
@@ -307,7 +322,8 @@ def _extract_generic_page(html: str, url: str) -> WebArticle:
 
     pruned = _prune_chrome(soup)
     root = pruned.body or pruned
-    _absolutize_page_images(root, url)
+    _sanitize_dom(root)
+    _absolutize_page_refs(root, url)
 
     # Tier 1: trafilatura main-content extraction on the pruned DOM (drops
     # nav/ads/infoboxes/edit-section chrome before identification).
@@ -363,6 +379,24 @@ _PRUNE_SELECTORS = [
 ]
 
 
+_DANGEROUS_HREF_PREFIXES = ("javascript:", "data:", "vbscript:")
+
+
+def _sanitize_dom(root) -> None:
+    """Strip script-y link schemes and inline event handlers before conversion.
+
+    Article HTML is untrusted input: ``[click](javascript:alert(1))`` and
+    ``<table onclick=...>`` used to survive into the Markdown/raw-HTML output.
+    """
+    for a in root.find_all("a"):
+        href = (a.get("href") or "").strip().lower()
+        if href.startswith(_DANGEROUS_HREF_PREFIXES):
+            del a["href"]
+    for tag in root.find_all(True):
+        for attr in [k for k in tag.attrs if k.lower().startswith("on")]:
+            del tag[attr]
+
+
 def _prune_chrome(soup: BeautifulSoup) -> BeautifulSoup:
     """Decompose site-chrome nodes listed in ``_PRUNE_SELECTORS`` (in place)."""
     # Lazy-load pattern: <noscript><img …></noscript> holds the real figure —
@@ -386,9 +420,13 @@ def _page_meta(soup: BeautifulSoup) -> dict:
     title = _meta_content(soup.select_one("meta[property='og:title']"))
     h1 = soup.select_one("h1")
     h1_text = h1.get_text(strip=True) if isinstance(h1, Tag) else ""
-    # Suffixed variants are always longer than the clean title; shortest wins.
-    candidates = [c for c in (title, h1_text) if c]
-    title = min(candidates, key=len) if candidates else ""
+    # og:title is the page's own declaration, but it often carries a site
+    # suffix ("X - Wikipedia") while the h1 is the clean title. Prefer h1 only
+    # when it is a shorter prefix/suffix of og:title; an unrelated short h1
+    # ("Intro" on a blog post) must not win.
+    if title and h1_text and len(h1_text) < len(title) and (title.endswith(h1_text) or title.startswith(h1_text)):
+        title = h1_text
+    title = title or h1_text
     if site_name and title:
         for sep in (" - ", " – ", " — ", " | "):
             suffix = f"{sep}{site_name}"
@@ -413,14 +451,18 @@ def _page_meta(soup: BeautifulSoup) -> dict:
     return {"title": title, "date": date, "site_name": site_name}
 
 
-def _absolutize_page_images(root, base_url: str) -> None:
-    """Reduce every img to absolute src (+alt/size) so extraction sees them.
+def _absolutize_page_refs(root, base_url: str) -> None:
+    """Make img/link targets absolute so extraction keeps them.
 
-    ``width``/``height`` must survive: ``_dropped_content_images`` uses them
-    to recognise a real figure on sites without Wikimedia/thumb URL markers.
-    Replacing ``img.attrs`` with just ``src`` used to erase the only size
-    signal, so a dropped 800x600 figure was never detected (no fallback, no
-    warning — the article silently lost its images).
+    ``width``/``height`` must survive on images: ``_dropped_content_images``
+    uses them to recognise a real figure on sites without Wikimedia/thumb URL
+    markers. Replacing ``img.attrs`` with just ``src`` used to erase the only
+    size signal, so a dropped 800x600 figure was never detected (no fallback,
+    no warning — the article silently lost its images).
+
+    Relative ``<a href>`` values are resolved too: the whole-page markdownify
+    fallback otherwise emitted dead links (``/about``, ``page2``) exactly when
+    extraction had already degraded.
     """
     for img in root.find_all("img"):
         src = img.get("src") or img.get("data-src") or ""
@@ -430,6 +472,10 @@ def _absolutize_page_images(root, base_url: str) -> None:
             if value:
                 attrs[key] = value
         img.attrs = attrs
+    for a in root.find_all("a"):
+        href = (a.get("href") or "").strip()
+        if href and not href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+            a["href"] = _absolutize(href, base_url)
 
 
 def _is_content_image(src: str, *, width: str = "", height: str = "") -> bool:
@@ -496,7 +542,7 @@ def _has_mega_paragraph(markdown: str, *, max_line_chars: int = 5000) -> bool:
 # ── Image localization ───────────────────────────────────────────────
 
 
-async def _localize_images(markdown: str, images_dir: Path, *, base_url: str) -> str:
+async def _localize_images(markdown: str, images_dir: Path) -> str:
     """Download http(s) images referenced in *markdown* into *images_dir*.
 
     Rewrites every successfully downloaded reference to a relative
@@ -526,7 +572,20 @@ async def _localize_images(markdown: str, images_dir: Path, *, base_url: str) ->
                 async with http_request_slot():
                     resp = await client.get(u, headers={"User-Agent": _CHROME_UA})
                 resp.raise_for_status()
-                return u, resp.content, _guess_ext(u, resp)
+                ext = _guess_ext(u, resp)
+                if ext is None:
+                    logger.warning(
+                        f"[web] image URL did not return an image, keeping remote URL: "
+                        f"{u} (content-type: {resp.headers.get('content-type')})"
+                    )
+                    return u, None, ""
+                if len(resp.content) > _MAX_IMAGE_BYTES:
+                    logger.warning(
+                        f"[web] image too large ({len(resp.content)} > {_MAX_IMAGE_BYTES} bytes), "
+                        f"keeping remote URL: {u}"
+                    )
+                    return u, None, ""
+                return u, resp.content, ext
             except Exception as exc:
                 logger.warning(f"[web] image download failed, keeping remote URL: {u} ({exc})")
                 return u, None, ""
@@ -545,25 +604,30 @@ async def _localize_images(markdown: str, images_dir: Path, *, base_url: str) ->
     return markdown
 
 
-def _guess_ext(url: str, resp) -> str:
+_EXT_BY_CONTENT_TYPE = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/svg+xml": "svg",
+}
+
+
+def _guess_ext(url: str, resp) -> str | None:
+    """Extension for a real image payload, or None when the response is not an image.
+
+    Content-type *and* magic bytes both count as evidence; an HTML error page
+    served with 200 used to land as ``img_xxxx.jpg``.
+    """
+    ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+    magic_ext = next((ext for magic, ext in _MAGIC_EXTS if resp.content.startswith(magic)), None)
+    if not ctype.startswith("image/") and magic_ext is None:
+        return None
     fmt_list = parse_qs(urlparse(url).query).get("wx_fmt")
     fmt = fmt_list[0].lower() if fmt_list else None
     if fmt in _EXT_BY_WX_FMT:
         return _EXT_BY_WX_FMT[fmt]
-    ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-    by_type = {
-        "image/png": "png",
-        "image/jpeg": "jpg",
-        "image/gif": "gif",
-        "image/webp": "webp",
-        "image/svg+xml": "svg",
-    }
-    if ctype in by_type:
-        return by_type[ctype]
-    for magic, ext in _MAGIC_EXTS:
-        if resp.content.startswith(magic):
-            return ext
-    return "jpg"
+    return _EXT_BY_CONTENT_TYPE.get(ctype) or magic_ext or "jpg"
 
 
 # ── Output ───────────────────────────────────────────────────────────
@@ -582,7 +646,7 @@ def _write_output(article_dir: Path, article: WebArticle) -> None:
         meta["author"] = article.author
     if article.date:
         meta["date"] = article.date
-    meta["source"] = article.source_url
+    meta["source"] = redact_sensitive_query(article.source_url)
     fm_lines = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9).splitlines()
     # Atomic write: the idempotency check treats any non-empty *.md as a
     # finished article, so a crash mid-write must not leave a torn index.md.
@@ -599,6 +663,8 @@ def _write_output(article_dir: Path, article: WebArticle) -> None:
 
 def _soup_to_markdown(root) -> str:
     from markdownify import MarkdownConverter
+
+    _sanitize_dom(root)
 
     # markdownify flattens <table> into inline text (mega-paragraphs); keep
     # tables as raw HTML instead — every renderer displays them correctly.

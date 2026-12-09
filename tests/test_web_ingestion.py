@@ -264,7 +264,9 @@ def test_fetch_zhihu_page_falls_back_to_browser(monkeypatch: pytest.MonkeyPatch)
         status_code: int
         text: str
 
-    monkeypatch_client(FakeClient({"https://zhuanlan.zhihu.com/p/42": ChallengeResp(403, "<html>challenge</html>")}))
+    monkeypatch_client(
+        FakeClient({"https://zhuanlan.zhihu.com/p/42": ChallengeResp(403, "<html>challenge</html>")}), monkeypatch
+    )
     rendered = "<html><h1 class='Post-Title'>t</h1></html>"
     monkeypatch.setattr(browser_mod, "render_page", lambda url: rendered)
     query = parse_web_input("https://zhuanlan.zhihu.com/p/42")
@@ -442,11 +444,11 @@ def test_extract_falls_back_on_size_only_content_image(monkeypatch: pytest.Monke
 def test_absolutize_page_images_keeps_size_attrs() -> None:
     from bs4 import BeautifulSoup as Soup
 
-    from arxiv2md_beta.web.ingest import _absolutize_page_images
+    from arxiv2md_beta.web.ingest import _absolutize_page_refs
 
     root = Soup('<body><img src="/a.png" width="800" height="600" alt="a"></body>', "lxml").body
     assert root is not None
-    _absolutize_page_images(root, "https://example.com/post")
+    _absolutize_page_refs(root, "https://example.com/post")
     img = root.find("img")
     assert img is not None
     assert img["src"] == "https://example.com/a.png"
@@ -488,7 +490,7 @@ def test_content_image_heuristic() -> None:
 # ── Image localization ───────────────────────────────────────────────
 
 
-def test_localize_images_downloads_and_rewrites(tmp_path: Path) -> None:
+def test_localize_images_downloads_and_rewrites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     png = b"\x89PNG fake"
     jpg = b"\xff\xd8\xff fake"
@@ -499,7 +501,7 @@ def test_localize_images_downloads_and_rewrites(tmp_path: Path) -> None:
             "https://example.com/broken": FakeResp(b"", status_code=404),
         }
     )
-    monkeypatch_client(fake)
+    monkeypatch_client(fake, monkeypatch)
     md = (
         "前![one](https://mmbiz.qpic.cn/a?wx_fmt=png)中"
         "![two](https://example.com/pic)后"
@@ -507,7 +509,7 @@ def test_localize_images_downloads_and_rewrites(tmp_path: Path) -> None:
     )
     images_dir = tmp_path / "images"
     images_dir.mkdir(parents=True)
-    out = asyncio.run(_localize_images(md, images_dir, base_url="https://example.com/"))
+    out = asyncio.run(_localize_images(md, images_dir))
     files = sorted(p.name for p in images_dir.iterdir())
     assert len(files) == 2
     assert all(name.startswith("img_") for name in files)
@@ -532,7 +534,9 @@ def test_ingest_wechat_article_end_to_end(tmp_path: Path, monkeypatch: pytest.Mo
     import arxiv2md_beta.web.ingest as web
 
     monkeypatch.setattr(web, "_fetch_page", _fake_fetch(WECHAT_HTML))
-    monkeypatch_client(FakeClient({"https://mmbiz.qpic.cn/mmbiz_png/abc?wx_fmt=png": FakeResp(b"\x89PNG fake")}))
+    monkeypatch_client(
+        FakeClient({"https://mmbiz.qpic.cn/mmbiz_png/abc?wx_fmt=png": FakeResp(b"\x89PNG fake")}), monkeypatch
+    )
     query = parse_web_input("https://mp.weixin.qq.com/s/abc")
     article_dir = asyncio.run(ingest_web_article(_params(), query, tmp_path))
 
@@ -592,11 +596,56 @@ def _fake_fetch(html: str):
     return _fetch
 
 
-def monkeypatch_client(fake: FakeClient) -> None:
+def monkeypatch_client(fake: FakeClient, monkeypatch: pytest.MonkeyPatch) -> None:
     import arxiv2md_beta.web.ingest as web
 
-    web.get_http_client = lambda: fake  # type: ignore[assignment]
+    monkeypatch.setattr(web, "get_http_client", lambda: fake)
 
 
 def test_identity_drops_credential_query_params() -> None:
     assert identity_for_web_url("https://example.com/a?token=SECRET&p=2&key=K") == "https://example.com/a?p=2"
+
+
+def test_wechat_code_block_keeps_angle_brackets() -> None:
+    """Code shown in a WeChat article must survive verbatim.
+
+    Re-parsing the already-decoded text as HTML used to eat ``<vector>`` and
+    ``a<b && c>d`` as if they were tags.
+    """
+    html = (
+        '<html><body><div id="js_content"><pre data-lang="cpp">'
+        "<code>#include &lt;vector&gt;\nif (a&lt;b &amp;&amp; c&gt;d) {}</code>"
+        "</pre></div></body></html>"
+    )
+    article = _extract_article(html, parse_web_input("https://mp.weixin.qq.com/s/abc"))
+    assert "#include <vector>" in article.markdown
+    assert "if (a<b && c>d)" in article.markdown
+
+
+def test_write_output_redacts_credentials_in_source(tmp_path: Path) -> None:
+    """A signed URL's token must never reach the product tree (index.md)."""
+    from arxiv2md_beta.web.ingest import WebArticle, _write_output
+
+    article = WebArticle(
+        title="t",
+        markdown="body\n",
+        source_url="https://example.com/post?token=SECRET&page=2",
+    )
+    _write_output(tmp_path, article)
+    text = (tmp_path / "index.md").read_text(encoding="utf-8")
+    assert "SECRET" not in text
+    assert "token=***" in text
+    assert "page=2" in text
+
+
+def test_ingest_web_honors_no_images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--no-images must reach the web path too (it used to be ignored)."""
+    import arxiv2md_beta.web.ingest as web
+
+    monkeypatch.setattr(web, "_fetch_page", _fake_fetch(WECHAT_HTML))
+    query = parse_web_input("https://mp.weixin.qq.com/s/abc")
+    article_dir = asyncio.run(ingest_web_article(_params(no_images=True), query, tmp_path))
+
+    index = (article_dir / "index.md").read_text(encoding="utf-8")
+    assert not (article_dir / "images").exists()
+    assert "https://mmbiz.qpic.cn" in index  # remote URL kept

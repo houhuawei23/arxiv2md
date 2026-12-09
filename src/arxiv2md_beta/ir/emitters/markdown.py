@@ -189,9 +189,11 @@ class MarkdownEmitter(IREmitter):
         if anchor:
             parts.append(anchor)
 
-        # Heading
-        hashes = "#" * max(1, min(6, section.level))
-        parts.append(f"{hashes} {section.title}")
+        # Heading (empty titles are real: header-less documents and trailing
+        # content after the bibliography must not emit a bare "#").
+        if section.title:
+            hashes = "#" * max(1, min(6, section.level))
+            parts.append(f"{hashes} {section.title}")
 
         # Blocks
         if section.blocks:
@@ -210,7 +212,19 @@ class MarkdownEmitter(IREmitter):
     def _emit_blocks(self, blocks: list) -> str:
         return "\n\n".join(b for b in (self._emit_block(blk) for blk in blocks) if b)
 
+    # Block kinds whose renderer already emits its own anchor line.
+    _ANCHOR_OWNED_BLOCKS = frozenset({"heading", "figure", "table", "equation", "algorithm"})
+
     def _emit_block(self, block) -> str:
+        body = self._emit_block_body(block)
+        if block.type in self._ANCHOR_OWNED_BLOCKS:
+            return body
+        # The builder sets anchors on non-float blocks too (theorem labels,
+        # labelled listings); dropping them here left \ref links dangling.
+        anchor = self._anchor(getattr(block, "anchor", None))
+        return f"{anchor}\n\n{body}" if anchor and body else body
+
+    def _emit_block_body(self, block) -> str:
         t = block.type
 
         if t == "paragraph":
@@ -416,7 +430,7 @@ class MarkdownEmitter(IREmitter):
         lines: list[str] = []
 
         # Anchor
-        fid = self._anchor(fig.figure_id or fig.anchor)
+        fid = self._anchor(fig.anchor or fig.figure_id)
         if fid:
             lines.append(fid)
             lines.append("")
@@ -486,7 +500,7 @@ class MarkdownEmitter(IREmitter):
         lines: list[str] = []
 
         # Anchor
-        tid = self._anchor(tbl.table_id or tbl.anchor)
+        tid = self._anchor(tbl.anchor or tbl.table_id)
         if tid:
             lines.append(tid)
             lines.append("")
@@ -505,7 +519,9 @@ class MarkdownEmitter(IREmitter):
             # tabular body). Dropping the whole block silently lost the
             # caption and anchor; keep the caption instead.
             caption = self._emit_inlines(tbl.caption)
-            return _blockquote_lines(caption) if caption else ""
+            if not caption:
+                return "\n".join(lines).strip()
+            return "\n".join([*lines, _blockquote_lines(caption)]) if lines else _blockquote_lines(caption)
 
         max_cols = max([len(headers)] + [len(r) for r in rows])
 

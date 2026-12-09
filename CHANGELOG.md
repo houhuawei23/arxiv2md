@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed（2026-12-09 第二轮全项目审计：锚点、公式、图形与参数断链）
+
+**IR / Emitters**
+
+- 非浮动块（带 label 的定理段落、代码清单）的 `anchor` 被 Markdown emitter 丢弃，`\ref` 交叉引用变成死链；所有块类型统一输出锚点。
+- figure/table 优先用未去重的 `figure_id`/`table_id` 发锚点，重复题注 id 时输出两个相同 `<a id>` 且去重后的 `-2` 锚点无人引用；改为 anchor 优先。
+- NumberingPass 的链接重定向只扫顶层 inline（两处 sweep 各有一份实现），List/BlockQuote/Algorithm 内的内部链接不被重指向；统一递归子块。
+- 原始 `<a id>` 预扫描排在编号之后，自动编号可能抢占后文已有 span id；提前到编号前（块锚点仍按文档顺序认领，首个保留原名，重复者去重）。
+- caption-only 表格丢失 anchor；空标题 section 输出裸 `#`；`$x$ $y$` 合并注解被误当作一对数学定界符剥壳；`\tag{\text{...}}` 不被识别导致 emitter 追加第二个 `\tag`；TAG_RE 现支持一层嵌套花括号。
+
+**Builders（HTML / LaTeX）**
+
+- 无 `<img>/<svg>/<object>` 的 figure 整块被丢弃（含代码清单、`span.ltx_tabular` 表格、caption + 面板文字；181 篇语料实测 270/3586）；现在按子内容构建，纯题注图仍不产出孤儿引用。
+- LaTeX 图中嵌在 Link/Span/子图里的图片不被收集（语料约 2 张/篇丢失）；现递归收集并合并子图题注。
+- `\newtcblisting` / `\newcolumntype` 等带 `#N` 的宏定义未清洗导致 Pandoc 中止；可选参数扫描在 `]` 处提前截断（`[title={x [y]}]`）；均已修复。
+- 多行公式组在 `<table>` 形态下被合并成一个公式且只留首个编号；无编号行（`\nonumber`）被丢弃；现在逐行发射、保留无编号行。
+- 嵌套表格的 `<caption>` 不再遮蔽外层题注。
+
+**Sources / Network**
+
+- TeX `/src/` 的确定性 404 / PDF-only 响应被当作瞬时错误重试（每主机 4 次 + 退避，镜像再一轮）；`TexSourceNotFoundError` 改为 `NonRetryableNetworkError`：实测每主机 1 次请求、零退避。
+- `\input` 展开与孤立 `\end` 修复在 verbatim/注释内同样生效，可能吞掉示例代码或被注释的 `\end` 弹掉活动栈；新增共享 `utils/latex_mask.py`（laTeX builder 与 include resolver 共用同一掩码实现）。
+- 归档解压无大小/成员上限（zip bomb）；新增 2 GiB / 20k 成员上限，单 gz 流式计数。
+- 新鲜 tarball 配旧解压目录会被当缓存命中；新增 extract stamp，并在 tarball 新鲜时跳过重复下载。
+- `is_cache_fresh` 的 exists→stat 竞态、`_EXPANDED_TEX_CACHE` 多线程竞态、PDF 缓存复制非原子、abs 页硬编码 arxiv.org（改走 `urls.arxiv_abs_template`）。
+
+**Web 旁路**
+
+- 微信代码块被二次 HTML 解析（`#include <vector>` → `#include`，`a<b && c>d` → `ad`）；直接使用已解码文本。
+- 带凭据的 URL 仍写入 `index.md` front matter 与错误日志；`utils/urls.py` 统一敏感参数集合，front matter 与 CLI 错误输出均脱敏。
+- `--no-images` 对 web 路径无效；现已生效。
+- 图片下载不校验内容类型、无大小上限（HTML 错误页会落成 `.jpg`）；现要求 image content-type 或魔数，单图 64 MiB 上限。
+- markdownify 兜底路径的相对链接不转绝对；`javascript:`/`data:` 链接与 `on*` 事件属性未净化；og:title 与短 h1 的取舍；图片 alt 丢失。均已修复。
+
+**Tests / 仓库卫生**
+
+- 测试套件不再联网下载 tiktoken 词表（整套运行 55s → 32s，且离线 CI 行为确定）。
+- 修复两个泄漏未 await 协程的测试（信号量测试从未真正耗尽；batch recorder 的 flush 假实现误写成 async）。
+- 原本不发请求、不断言的 5xx 重试空测试改为真正断言重试与最终成功。
+- `monkeypatch_client` 改用 monkeypatch；删除未使用的 fixture、常量与参数。
+- `.gitignore` 的 `build/` 锚定为 `/build/`：真实源码目录 `src/arxiv2md_beta/ingestion/build/` 及其 `__init__.py` 曾被 git 静默忽略。
+
+### Added（结构防线：本轮新增）
+
+- `tests/ir/test_anchor_closure.py`：所有内部链接目标必须存在对应 `<a id>`，且锚点不得重复——一次覆盖「锚点被丢弃 / 未去重 / 嵌套容器未重定向」整族问题。
+- `tests/test_flag_threading.py`：AST 断言所有 `create_paper_output_dir` 调用都传递 `naming_scheme`；目录名与主文件名共用同一方案。
+- 测试基线 1067 passed / 3 skipped。
+
 ### Fixed（2026-12-09 全项目审计：数据丢失、错误输出与静默降级）
 
 **LaTeX / Pandoc 路径**

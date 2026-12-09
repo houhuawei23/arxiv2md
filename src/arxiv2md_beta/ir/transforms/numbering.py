@@ -157,6 +157,12 @@ class NumberingPass(IRPass):
         # never collide with a caption id that appears later in the document.
         self._collect_claimed(doc)
 
+        # Raw span anchors (<a id>) must be reserved before the first
+        # unique_slug(): an auto anchor could otherwise steal a later span's
+        # id. Block anchors are deliberately NOT pre-registered here — they
+        # are claimed in document order, first occurrence keeps the plain id.
+        self._prescan_anchors(doc, include_block_anchors=False)
+
         # Front matter precedes the body in document order: title-page
         # figure strips claim the first ids (audit5 I-4).
         self._number_blocks(doc.front_matter, ctx)
@@ -170,8 +176,7 @@ class NumberingPass(IRPass):
         for footnote in doc.footnotes:
             self._number_blocks(footnote.blocks, ctx)
 
-        # Register every anchor now present on the document so the slugs
-        # assigned below cannot collide with an existing one.
+        # Register every remaining anchor now present on the document.
         self._prescan_anchors(doc)
 
         # Section anchors + remaining block anchors (absorbed AnchorPass).
@@ -184,26 +189,28 @@ class NumberingPass(IRPass):
 
     # ── anchor assignment (absorbed AnchorPass) ────────────────────────
 
-    def _prescan_anchors(self, doc: DocumentIR) -> None:
+    def _prescan_anchors(self, doc: DocumentIR, *, include_block_anchors: bool = True) -> None:
         for block in doc.abstract:
-            self._scan_block_anchors(block)
+            self._scan_block_anchors(block, include_block_anchors=include_block_anchors)
         for block in doc.front_matter:
-            self._scan_block_anchors(block)
+            self._scan_block_anchors(block, include_block_anchors=include_block_anchors)
         for footnote in doc.footnotes:
             for block in footnote.blocks:
-                self._scan_block_anchors(block)
+                self._scan_block_anchors(block, include_block_anchors=include_block_anchors)
         for section in doc.sections:
-            self._scan_section_anchors(section)
+            self._scan_section_anchors(section, include_block_anchors=include_block_anchors)
 
-    def _scan_block_anchors(self, block) -> None:
-        anchor = getattr(block, "anchor", None)
-        if anchor:
-            self._used_anchors.add(anchor)
-        self._scan_inline_anchor_ids(block)
-        for descendant in iter_block_descendants(block):
-            anchor = getattr(descendant, "anchor", None)
+    def _scan_block_anchors(self, block, *, include_block_anchors: bool = True) -> None:
+        if include_block_anchors:
+            anchor = getattr(block, "anchor", None)
             if anchor:
                 self._used_anchors.add(anchor)
+        self._scan_inline_anchor_ids(block)
+        for descendant in iter_block_descendants(block):
+            if include_block_anchors:
+                anchor = getattr(descendant, "anchor", None)
+                if anchor:
+                    self._used_anchors.add(anchor)
             self._scan_inline_anchor_ids(descendant)
 
     def _scan_inline_anchor_ids(self, block) -> None:
@@ -221,13 +228,13 @@ class NumberingPass(IRPass):
                         if m.group(1):
                             self._used_anchors.add(m.group(1))
 
-    def _scan_section_anchors(self, section: SectionIR) -> None:
-        if section.anchor:
+    def _scan_section_anchors(self, section: SectionIR, *, include_block_anchors: bool = True) -> None:
+        if section.anchor and include_block_anchors:
             self._used_anchors.add(section.anchor)
         for block in section.blocks:
-            self._scan_block_anchors(block)
+            self._scan_block_anchors(block, include_block_anchors=include_block_anchors)
         for child in section.children:
-            self._scan_section_anchors(child)
+            self._scan_section_anchors(child, include_block_anchors=include_block_anchors)
 
     def _anchor_front_matter(self, doc: DocumentIR) -> None:
         for block in doc.front_matter:
@@ -344,9 +351,16 @@ class NumberingPass(IRPass):
             self._sweep_links_in_block(block, fragment_map)
 
     def _sweep_links_in_block(self, block, fragment_map: dict[str, str]) -> None:
-        """Repoint raw section fragments on every link reachable from *block*."""
+        """Repoint raw section fragments on every link reachable from *block*.
+
+        Nested containers (list items, blockquotes, algorithm steps) are
+        descended too: links inside them used to keep their raw fragment.
+        """
         for inline_list in iter_inline_lists(block):
             self._sweep_inline_links(inline_list, fragment_map)
+        for child_list in child_block_lists(block):
+            for child in child_list:
+                self._sweep_links_in_block(child, fragment_map)
 
     def _sweep_inline_links(self, inlines: list, fragment_map: dict[str, str]) -> None:
         for il in inlines:
@@ -447,6 +461,10 @@ class NumberingPass(IRPass):
         for block in blocks:
             for inline_list in iter_inline_lists(block):
                 self._sweep_inlines(inline_list)
+            # Nested containers (list items, blockquotes, algorithm steps)
+            # used to be skipped, leaving their figure links on raw fragments.
+            for child_list in child_block_lists(block):
+                self._sweep_blocks(child_list)
 
     def _sweep_inlines(self, inlines: list) -> None:
         for il in inlines:

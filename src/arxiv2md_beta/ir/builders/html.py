@@ -729,14 +729,15 @@ class HTMLBuilder(IRBuilder):
         rows = tag.find_all("tr")
         if len(rows) < 2:
             return None
-        numbered = [(row, _extract_equation_number(row)) for row in rows]
-        numbered = [(row, num) for row, num in numbered if num]
-        if len(numbered) < 2:
+        row_numbers = [(row, _extract_equation_number(row)) for row in rows]
+        if sum(1 for _, num in row_numbers if num) < 2:
             return None
         equations: list[BlockUnion] = []
-        for row, num in numbered:
+        for row, num in row_numbers:
             latex = self._extract_equation_latex(row)
             if latex:
+                # Unnumbered rows (\nonumber) are still content: emit them
+                # without a number instead of dropping them.
                 equations.append(EquationIR(latex=latex, equation_number=num))
         return equations or None
 
@@ -768,10 +769,11 @@ class HTMLBuilder(IRBuilder):
         # Drop any surviving picture fragment (no recoverable symbol).
         latex = _PICTURE_HBOX_RE.sub(" ", latex)
         latex = _PICTURE_BARE_RE.sub(" ", latex)
-        # Strip outer display-math delimiters if present
-        if latex.startswith("$$") and latex.endswith("$$"):
+        # Strip outer display-math delimiters only when they are one pair:
+        # joined row annotations like "$x$ $y$" are not a single math span.
+        if latex.startswith("$$") and latex.endswith("$$") and latex.count("$") == 4:
             latex = latex[2:-2]
-        elif latex.startswith("$") and latex.endswith("$"):
+        elif latex.startswith("$") and latex.endswith("$") and latex.count("$") == 2:
             latex = latex[1:-1]
 
         # Strip any existing \tag{...} from the LaTeX annotation; the
@@ -837,7 +839,7 @@ class HTMLBuilder(IRBuilder):
                 sibling = sibling.previous_sibling if direction == "previous" else sibling.next_sibling
         return None
 
-    def _build_figure(self, tag: Tag) -> BlockUnion | None:
+    def _build_figure(self, tag: Tag) -> BlockUnion | list[BlockUnion] | None:
         """Build a FigureIR or AlgorithmIR from a <figure> tag."""
         tag_classes = " ".join(css_classes(tag))
 
@@ -931,20 +933,33 @@ class HTMLBuilder(IRBuilder):
         # from the image during figure reordering. Without a sibling graphic,
         # keep the old "no orphan caption" behavior.
         if not imgs:
-            if "ltx_table" in tag_classes:
-                return None
             svg = self._sibling_picture_svg(tag)
-            if svg is None:
+            if svg is not None:
+                src = self._register_svg_asset(svg)
+                self._consumed_svg_ids.add(id(svg))
+                return FigureIR(
+                    images=[ImageRefIR(src=src, alt="")],
+                    caption=caption,
+                    figure_id=fig_id,
+                    anchor=fig_id,
+                    label=tag_id,
+                )
+            # No graphic at all: the figure may still wrap real content
+            # (ltx_listing, span-layout tables, caption + panel text). The
+            # old code returned None, silently dropping 270/3586 figures on
+            # the corpus. Nested figures are skipped here (they are handled
+            # by their own visit) and a caption-only figure stays dropped.
+            content_children = [
+                child
+                for child in tag.children
+                if isinstance(child, Tag) and child is not caption_tag and child.name != "figure"
+            ]
+            content = self._children_to_blocks(content_children)
+            if not content:
                 return None
-            src = self._register_svg_asset(svg)
-            self._consumed_svg_ids.add(id(svg))
-            return FigureIR(
-                images=[ImageRefIR(src=src, alt="")],
-                caption=caption,
-                figure_id=fig_id,
-                anchor=fig_id,
-                label=tag_id,
-            )
+            if caption:
+                content.insert(0, BlockQuoteIR(blocks=[ParagraphIR(inlines=caption)]))
+            return content
 
         # Preserve table-layout figures: ar5iv encodes multi-row panel grids
         # (e.g. a 4x4 toy-experiment figure) as an inner <table> with one
@@ -1014,7 +1029,7 @@ class HTMLBuilder(IRBuilder):
         figure_caption: list | None = None,
         figure_caption_text: str = "",
         figure_label: str | None = None,
-    ) -> BlockUnion | None:
+    ) -> BlockUnion | list[BlockUnion] | None:
         """Build a TableIR or EquationIR from a <table> tag.
 
         When the table sits inside a ``<figure class="ltx_table">`` (the usual
@@ -1024,6 +1039,11 @@ class HTMLBuilder(IRBuilder):
         """
         # Equation tables
         if _is_equation_table(tag):
+            # Multi-row groups (align/gather) on the modern ``<table>`` shape:
+            # one EquationIR per row, as on the span/div shape above.
+            group = self._build_equation_group(tag)
+            if group is not None:
+                return group
             # Prefer LaTeX from <math> annotations; fall back to plain text
             latex = self._extract_equation_latex(tag)
             if not latex:
@@ -1043,6 +1063,8 @@ class HTMLBuilder(IRBuilder):
         caption: list = []
         caption_text = ""
         caption_tag = tag.find("caption")
+        if isinstance(caption_tag, Tag) and caption_tag.find_parent("table") is not tag:
+            caption_tag = None  # caption belongs to a nested table
         if isinstance(caption_tag, Tag):
             caption = self._tag_to_inlines(caption_tag)
             caption_text = self._get_text(caption_tag)

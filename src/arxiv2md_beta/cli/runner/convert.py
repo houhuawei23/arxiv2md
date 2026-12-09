@@ -287,8 +287,11 @@ async def _pdf_fallback_flow(query, params: ConvertParams, reason: Exception) ->
     pdf_path = paper_output_dir / f"{paper_output_dir.name}.pdf"
 
     typer.echo(f"TeX source unavailable ({reason}).", err=True)
-    typer.echo(f"PDF downloaded to: {pdf_path}", err=True)
-    typer.echo(f'Parse the PDF with: mineru-parse parse "{pdf_path}"', err=True)
+    if pdf_path.exists():
+        typer.echo(f"PDF downloaded to: {pdf_path}", err=True)
+        typer.echo(f'Parse the PDF with: mineru-parse parse "{pdf_path}"', err=True)
+    else:
+        typer.echo("PDF fallback did not produce a PDF (skipped or download failed); see the log above.", err=True)
     raise PdfFallbackCompleted(
         f"TeX conversion failed; PDF fallback completed for {query.arxiv_id} (no Markdown written): {paper_output_dir}",
         paper_output_dir=str(paper_output_dir),

@@ -58,6 +58,7 @@ async def ingest_paper(
             source=params.source,
             short=params.short,
             identity=arxiv_id,
+            naming_scheme=params.naming_scheme,
         )
         images_dir_name = get_settings().cli_defaults.images_subdir
 
