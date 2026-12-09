@@ -40,6 +40,7 @@ def _completed_dir(base: Path, name: str, identity: str | None) -> Path:
     if identity is not None:
         (d / ".arxiv2md-paper").write_text(identity + "\n", encoding="utf-8")
     (d / "paper.md").write_text("# done\n", encoding="utf-8")
+    (d / ".arxiv2md-complete").write_text("", encoding="utf-8")
     return d
 
 

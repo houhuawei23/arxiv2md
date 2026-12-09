@@ -173,7 +173,13 @@ async def _process_web(input_text: str, params: ConvertParams, kind: str) -> Pat
     if isinstance(prepared, Path):
         return prepared
 
-    return await ingest_web_article(params, query, prepared.base_output_dir)
+    output_dir = await ingest_web_article(params, query, prepared.base_output_dir)
+    # Same machine-readable contract as the paper path: a parent process
+    # reading the line knows all artifacts have landed.
+    from arxiv2md_beta.cli.output_finalize import emit_result_json_line
+
+    emit_result_json_line(output_dir, params=params)
+    return output_dir
 
 
 def _echo_dry_run_plan(

@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed（2026-12-09 第三批：静默失败消除）
+
+上一轮审计确认、本轮修复的「不报错但结果不对」类问题：
+
+**幂等 / 落盘**
+
+- 幂等判定没有完成哨兵：主文件写完、sidecar/manifest 未写时崩溃，下一次运行会把它当成功跳过。现在只有在全部产物落盘后才写 `.arxiv2md-complete`，`find_completed_output_dir` 与批量索引都要求 marker 匹配 + 哨兵存在 + 非空 Markdown。注意：升级前生成的旧输出目录没有哨兵，会被重新转换一次（内容覆盖写，不会丢数据）。
+- 单篇 `paper.manifest.json` 改为原子写（`.part` + rename），崩溃不再留下半截 JSON。
+- 本地归档/HTML 的缓存目录原本每次调用都生成新的 `uuid4`，同一文件永远不命中缓存且目录无限累积；现以「解析后路径 + mtime + size」派生稳定 key，同一文件重复转换复用同一目录（旧 UUID 目录为惰性残留，可随缓存根清理）。
+
+**Web 旁路**
+
+- `--emit-result-json`、`--no-front-matter`、`--concurrency` 对 web 文章静默无效：现在分别输出结果 JSON 行、抑制 front matter、传入图片下载并发上限。
+
+**Builders（LaTeX）**
+
+- 表格单元只保留 `Plain`/`Para` 块，单元内的列表、嵌套表、引用块整块丢失；其余块类型现展平为文本保留。
+- abstract 走文本扁平化时 `$...$` 丢失数学定界符、`\cite` 节点直接消失；abstract 现优先从 Pandoc meta inlines 重建为完整 IR（数学/引用保留），纯文本仅作 metadata 字段。
+- 表格单元内的公式文本保留 `$...$` 定界符（原先与其他非段落块一起被丢弃）。
+
+**Sources / Network**
+
+- TeX 源文件读取用 `errors="ignore"`，非 UTF-8 字符被静默丢弃；新增 `utils/text.py::read_text_lossless`（UTF-8 失败退 latin-1，字节零丢失），TeX 读取点全部改用它。
+- `UnsupportedProtocol` / `TooManyRedirects` 等确定性传输错误仍会耗尽整个重试预算；现立即返回/抛出 `NonRetryableNetworkError`，零退避。
+
+**References**
+
+- HTML bibitem 文本自带 `[1]` 时输出 `- [1] [1] ...`；权威顺序编号现在替换源文本里的旧编号。
+
+**Tests / 守卫**
+
+- 新增 HTML（默认解析路径）golden 快照（主文 / References），与 LaTeX golden 同一套 regen 流程。
+- 测试基线 1079 passed / 4 skipped。
+
 ### Fixed（2026-12-09 第二轮全项目审计：锚点、公式、图形与参数断链）
 
 **IR / Emitters**

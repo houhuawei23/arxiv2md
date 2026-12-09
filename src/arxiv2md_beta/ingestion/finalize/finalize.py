@@ -57,6 +57,10 @@ def _number_reference_entries(markdown: str, *, include_anchors: bool) -> str:
         if m:
             n += 1
             marker = m.group("marker")
+            # The source entry may already carry its own [N] (arXiv HTML
+            # bibitems include the tag as plain text): keep only the
+            # authoritative in-order number, never "[1] [1]".
+            rest = re.sub(r"^\[\d+\]\s*", "", line[len(marker) :])
             if include_anchors:
                 # Own paragraph, blank-line separated on both sides — glued
                 # anchors read as list text in strict parsers (audit5 I-2)
@@ -64,7 +68,7 @@ def _number_reference_entries(markdown: str, *, include_anchors: bool) -> str:
                     out.append("")
                 out.append(f'<a id="ref-{n}"></a>')
                 out.append("")
-            out.append(f"{marker}[{n}] " + line[len(marker) :])
+            out.append(f"{marker}[{n}] {rest}")
         else:
             out.append(line)
     return "\n".join(out)

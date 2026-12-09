@@ -82,6 +82,7 @@ def _make_output(base: Path, name: str, identity: str, files: dict[str, str]) ->
     (d / ".arxiv2md-paper").write_text(identity + "\n", encoding="utf-8")
     for fname, content in files.items():
         (d / fname).write_text(content, encoding="utf-8")
+    (d / ".arxiv2md-complete").write_text("", encoding="utf-8")
     return d
 
 

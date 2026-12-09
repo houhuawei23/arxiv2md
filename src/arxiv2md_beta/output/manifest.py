@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from arxiv2md_beta.output.markdown.utils import count_tokens
+from arxiv2md_beta.utils.atomic_io import atomic_write_text_sync
 from arxiv2md_beta.utils.logging_config import get_logger
 
 logger = get_logger()
@@ -91,7 +92,10 @@ def write_paper_manifest(paper_output_dir: Path, manifest: dict[str, Any]) -> Pa
     """Write ``paper.manifest.json`` into the paper directory (best-effort)."""
     path = paper_output_dir / PAPER_MANIFEST_FILENAME
     try:
-        path.write_text(
+        # Atomic: a crash mid-write must not leave a torn JSON that
+        # read_paper_manifest silently treats as missing metadata.
+        atomic_write_text_sync(
+            path,
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )

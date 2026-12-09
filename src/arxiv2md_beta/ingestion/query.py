@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Final, Literal
 from urllib.parse import urlparse
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, Field
 
@@ -86,6 +86,21 @@ def parse_arxiv_input(input_text: str) -> ArxivQuery:
     )
 
 
+def _stable_local_cache_id(path: Path) -> UUID:
+    """Deterministic cache id for a local input file.
+
+    Keyed on the resolved path plus mtime/size, so converting the same file
+    twice reuses its extraction cache. The old per-invocation ``uuid4`` made
+    the cache directory unreachable forever and grew it without bound.
+    """
+    try:
+        st = path.stat()
+        fingerprint = f"file://{path}?mtime_ns={st.st_mtime_ns}&size={st.st_size}"
+    except OSError:
+        fingerprint = f"file://{path}"
+    return uuid5(NAMESPACE_URL, fingerprint)
+
+
 def parse_local_archive(input_text: str) -> LocalArchiveQuery:
     """Parse a local archive path (tar.gz, tgz, or zip) into a query object.
 
@@ -123,7 +138,7 @@ def parse_local_archive(input_text: str) -> LocalArchiveQuery:
             f"Unsupported archive format: {archive_path.suffix}. Supported formats: .tar.gz, .tgz, .zip"
         )
 
-    query_id = uuid4()
+    query_id = _stable_local_cache_id(archive_path)
 
     return LocalArchiveQuery(
         input_text=raw,
@@ -202,7 +217,7 @@ def parse_local_html(input_text: str) -> LocalHtmlQuery:
     if html_path.suffix.lower() not in (".html", ".htm"):
         raise UserInputError(f"Unsupported file format: {html_path.suffix}. Supported formats: .html, .htm")
 
-    query_id = uuid4()
+    query_id = _stable_local_cache_id(html_path)
 
     return LocalHtmlQuery(
         input_text=raw,

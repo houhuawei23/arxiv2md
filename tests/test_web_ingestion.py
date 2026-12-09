@@ -649,3 +649,34 @@ def test_ingest_web_honors_no_images(tmp_path: Path, monkeypatch: pytest.MonkeyP
     index = (article_dir / "index.md").read_text(encoding="utf-8")
     assert not (article_dir / "images").exists()
     assert "https://mmbiz.qpic.cn" in index  # remote URL kept
+
+
+def test_write_output_honors_no_front_matter(tmp_path: Path) -> None:
+    """--no-front-matter must reach the web writer, not be silently ignored."""
+    from arxiv2md_beta.web.ingest import WebArticle, _write_output
+
+    article = WebArticle(title="T", markdown="Body text.\n", source_url="https://example.com/x")
+    _write_output(tmp_path, article, include_front_matter=False)
+    assert (tmp_path / "index.md").read_text(encoding="utf-8") == "Body text.\n"
+
+
+def test_web_convert_emits_result_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """--emit-result-json must produce the same line for web articles as for papers."""
+    import arxiv2md_beta.web.ingest as web
+
+    async def fake_ingest(params, query, base_output_dir):  # noqa: ANN001 - test stub
+        out = base_output_dir / "web-article"
+        out.mkdir(parents=True)
+        (out / "index.md").write_text("# x\n", encoding="utf-8")
+        return out
+
+    monkeypatch.setattr(web, "ingest_web_article", fake_ingest)
+    params = _params(
+        input_text="https://mp.weixin.qq.com/s/abc",
+        output=str(tmp_path),
+        emit_result_json=True,
+    )
+    out = asyncio.run(run_convert_flow(params))
+    captured = capsys.readouterr().out
+    assert "ARXIV2MD_RESULT_JSON=" in captured
+    assert str(out.resolve()) in captured

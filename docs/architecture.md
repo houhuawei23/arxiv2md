@@ -241,6 +241,9 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 - **锚点闭包守卫**：`tests/ir/test_anchor_closure.py` 断言每个内部链接目标都有对应 `<a id>` 且锚点唯一；同一测试覆盖「锚点被丢弃 / 未去重 / 嵌套容器未重定向」整族问题。
 - **参数穿线守卫**：`tests/test_flag_threading.py` 用 AST 断言 `create_paper_output_dir` 的每个调用点都传 `naming_scheme`；新增调用点漏传即失败。
 - **LaTeX 掩码单一来源**：verbatim/注释的忽略区间统一由 `utils/latex_mask.py::build_latex_ignored_mask` 提供，include resolver 与 Pandoc builder 不得各写一份。
+- **文本读取不丢字符**：TeX 等源文件统一 `utils/text.py::read_text_lossless`（UTF-8 失败退 latin-1），禁止 `errors="ignore"` 静默丢字节。
+- **完成哨兵**：`.arxiv2md-complete` 只在全部产物（主文件、sidecar、PDF、manifest）落盘后写入；幂等判定（`find_completed_output_dir` / `CompletedIdentityIndex`）要求 marker 匹配 + 哨兵存在 + 非空 Markdown，崩溃中的目录不会被当成功跳过。
+- **HTML golden**：`tests/test_golden_snapshot.py` 同时锁定 LaTeX 与 HTML（默认解析路径）的主文/References 输出；默认路径的行为变化必须显式 regen 并人工看 diff。
 - **包间依赖守卫**：`tests/test_architecture_deps.py` 解析真实 import，断言无环、低层不倒置依赖高层。
 - **重试语义单一来源**：`network/retry.py`；「确认 404」与「重试耗尽」用哨兵区分，负缓存只吃前者。
 - **`SCHEMA_VERSION` 单一源**：`ir/emitters/json_emitter.py` 模块常量（唯一消费者即 emitter 自身）。
@@ -259,8 +262,8 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 
 按来源分列，严重度自评；修复时优先补对应守卫测试。
 
-- **CLI / 落盘**：web 分支绕过 finalize，`--emit-result-json` / `--no-front-matter` / `--concurrency` 被静默忽略；`--linked-citations` 在默认 `include_anchors=false` 下是 no-op；幂等判定没有完成哨兵（主文件写完、sidecar/manifest 未写时崩溃会被当成功）；本地归档的 UUID 缓存目录永不命中且无限累积；单篇 `paper.manifest.json` 非原子写；目录名碰撞后缀可能超过 NAME_MAX；persist 的 tiktoken/结构体检/JSON 写盘仍在事件循环上。
+- **CLI / 落盘**：`--linked-citations` 在默认 `include_anchors=false` 下是 no-op；目录名碰撞后缀可能超过 NAME_MAX；persist 的 tiktoken/结构体检/JSON 写盘仍在事件循环上。
 - **Web**：页面与图片响应仍是全量缓冲（图片已限 64 MiB，页面未限流式上限）；图片 URL 可指向任意主机（未限制私有网段，CLI 场景风险较低）。
-- **Builders**：LaTeX 表格单元只保留 `Plain`/`Para` 块（列表/嵌套表丢失）；HTML list item 中的 `span.ltx_p` 被拆成多个段落；HTML 脚注内的块级子内容退化为 raw inline；HTML figure 的 caption fallback 仍可能取到嵌套面板题注；`_consumed_svg_ids` 存 `id()` 整数，理论上可被回收复用；`_meta_to_text` 对未处理的 MetaValue 输出 Python repr；abstract 的 `$` 与 `\cite` 在 LaTeX 文本扁平化中丢失。
-- **Sources / Network**：元数据超时会丢弃已取得的 Atom 元数据；`svg_repair` 基于正则、单个畸形 `<svg>` 会让后续修复全部停止；HTML completeness 检测存在误报（正文讨论宏）与漏报（宏在 `<pre>` 内）；TeX 读取 `errors="ignore"` 会静默丢非 UTF-8 字符；`request_with_retries` 仍会重试 `UnsupportedProtocol`/`TooManyRedirects` 等确定性错误。
-- **测试**：HTML（默认解析路径）与 web 抽取没有 golden 快照；`ingestion/local.py`、`ingestion/local_html.py`、`images.process_images_async`、`web/browser.py` 覆盖率低；`tests/benchmarks` 默认不跑。
+- **Builders**：HTML list item 中的 `span.ltx_p` 被拆成多个段落；HTML 脚注内的块级子内容退化为 raw inline；HTML figure 的 caption fallback 仍可能取到嵌套面板题注；`_consumed_svg_ids` 存 `id()` 整数，理论上可被回收复用；`_meta_to_text` 对未处理的 MetaValue 输出 Python repr。
+- **Sources / Network**：元数据超时会丢弃已取得的 Atom 元数据；`svg_repair` 基于正则、单个畸形 `<svg>` 会让后续修复全部停止；HTML completeness 检测存在误报（正文讨论宏）与漏报（宏在 `<pre>` 内）。
+- **测试**：web 抽取没有 golden 快照；`ingestion/local.py`、`ingestion/local_html.py`、`images.process_images_async`、`web/browser.py` 覆盖率低；`tests/benchmarks` 默认不跑。

@@ -176,3 +176,40 @@ def test_regen_reports_diff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(pytest.skip.Exception) as excinfo2:
         gs._check("g.txt", "new\ncontent\n")
     assert "unchanged" in str(excinfo2.value)
+
+
+# ── HTML (the default parse path) ─────────────────────────────────────
+# The LaTeX golden existed from the 2026-07 refactor on, but the default
+# HTML path had none: the "figure without img dropped" class of bug could
+# ship because nothing locked the HTML output byte-for-byte.
+
+HTML_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_arxiv.html"
+
+
+def _build_html_doc():
+    from arxiv2md_beta.ir import HTMLBuilder
+
+    html = HTML_FIXTURE.read_text(encoding="utf-8")
+    doc = HTMLBuilder(image_resolver=ImageResolver()).build(html, arxiv_id="sample")
+    pipeline = build_default_pipeline(
+        parser="html",
+        reference_section_titles=get_settings().ingestion.reference_section_titles,
+    )
+    pipeline.run(doc)
+    return doc
+
+
+@pytest.fixture(scope="module")
+def html_parts():
+    return _emit_parts(_build_html_doc())
+
+
+@pytest.mark.parametrize(
+    "idx,name",
+    [(0, "sample_arxiv.main.md"), (1, "sample_arxiv.refs.md"), (2, "sample_arxiv.appendix.md")],
+)
+def test_html_markdown_golden(html_parts, idx, name):
+    actual = html_parts[idx]
+    if actual is None:
+        pytest.skip(f"{name} is empty (no such section in the HTML fixture)")
+    _check(name, actual)

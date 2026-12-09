@@ -574,10 +574,14 @@ class LaTeXBuilder(IRBuilder):
         sections, leading_blocks = self._build_sections(blocks)
 
         # Pandoc places \begin{abstract} content in meta.abstract (a string),
-        # not in the block stream. Synthesize a paragraph so the MarkdownEmitter
+        # not in the block stream. Synthesize blocks so the MarkdownEmitter
         # (which walks doc.abstract) emits it — otherwise the abstract is
-        # silently dropped from IR output.
-        abstract_blocks: list[BlockUnion] = [ParagraphIR(inlines=[TextIR(text=abstract_text)])] if abstract_text else []
+        # silently dropped from IR output. Prefer rebuilding from the meta
+        # inlines: the flat string lost math delimiters and \cite nodes when
+        # re-emitted as plain text.
+        abstract_blocks = self._abstract_blocks(meta.get("abstract"))
+        if not abstract_blocks and abstract_text:
+            abstract_blocks = [ParagraphIR(inlines=[TextIR(text=abstract_text)])]
 
         author_irs = [AuthorIR(name=a) for a in authors]
         return DocumentIR(
@@ -600,6 +604,18 @@ class LaTeXBuilder(IRBuilder):
     # ------------------------------------------------------------------
     # Pandoc meta → plain text
     # ------------------------------------------------------------------
+
+    def _abstract_blocks(self, meta_value: Any) -> list[BlockUnion]:
+        """Rich IR for ``meta.abstract``: MetaInlines as one Para, MetaBlocks as-is."""
+        if not isinstance(meta_value, dict):
+            return []
+        kind = meta_value.get("t")
+        payload = meta_value.get("c", [])
+        if kind == "MetaInlines":
+            return self._blocks_from_pandoc([{"t": "Para", "c": payload if isinstance(payload, list) else []}])
+        if kind == "MetaBlocks":
+            return self._blocks_from_pandoc(payload if isinstance(payload, list) else [])
+        return []
 
     @staticmethod
     def _meta_to_text(meta_value: Any) -> str | None:
@@ -1450,10 +1466,18 @@ class LaTeXBuilder(IRBuilder):
                 cell_inlines: list[InlineUnion] = []
                 if isinstance(blocks, list):
                     for b in blocks:
-                        if isinstance(b, dict) and b.get("t") in ("Plain", "Para"):
+                        if not isinstance(b, dict):
+                            continue
+                        if b.get("t") in ("Plain", "Para"):
                             cell_inlines.extend(
                                 self._inlines_from_pandoc(b.get("c", []) if isinstance(b.get("c"), list) else [])
                             )
+                        else:
+                            # Lists / nested tables / block quotes inside a
+                            # cell used to vanish: only Plain/Para were read.
+                            text = self._blocks_to_plain_text([b])
+                            if text:
+                                cell_inlines.append(TextIR(text=text))
                 cells.append(
                     (
                         cell_inlines,
@@ -1513,7 +1537,48 @@ class LaTeXBuilder(IRBuilder):
                 inlines = c_list[2] if len(c_list) > 2 else []
                 text = LaTeXBuilder._raw_inlines_to_text(inlines)
                 parts.append(text)
-        return " ".join(parts)
+            elif t in ("BulletList", "OrderedList"):
+                items = c if t == "BulletList" else (c[1] if isinstance(c, list) and len(c) > 1 else [])
+                if isinstance(items, list):
+                    for item in items:
+                        parts.append(LaTeXBuilder._blocks_to_plain_text(item if isinstance(item, list) else []))
+            elif t == "CodeBlock":
+                parts.append(str(c[1]) if isinstance(c, list) and len(c) > 1 else "")
+            elif t in ("BlockQuote", "Div"):
+                inner = c if t == "BlockQuote" else (c[1] if isinstance(c, list) and len(c) > 1 else [])
+                if isinstance(inner, list):
+                    parts.append(LaTeXBuilder._blocks_to_plain_text(inner))
+            else:
+                # Nested tables and other block types: walk the JSON for
+                # textual atoms so no cell content is dropped.
+                parts.append(LaTeXBuilder._raw_any_to_text(c))
+        return " ".join(p for p in parts if p)
+
+    @staticmethod
+    def _raw_any_to_text(node: Any) -> str:
+        """Collect textual atoms from arbitrary Pandoc JSON (structure-blind)."""
+        parts: list[str] = []
+
+        def walk(n: Any) -> None:
+            if isinstance(n, dict):
+                t = n.get("t")
+                c = n.get("c")
+                if t == "Str":
+                    parts.append(str(c))
+                elif t in ("Space", "SoftBreak", "LineBreak"):
+                    parts.append(" ")
+                elif t == "Math":
+                    parts.append(f"${c[1]}$" if isinstance(c, list) and len(c) > 1 else "")
+                elif t == "Code":
+                    parts.append(str(c[1]) if isinstance(c, list) and len(c) > 1 else "")
+                else:
+                    walk(c)
+            elif isinstance(n, list):
+                for x in n:
+                    walk(x)
+
+        walk(node)
+        return " ".join("".join(parts).split())
 
     @staticmethod
     def _raw_inlines_to_text(inlines: list[dict]) -> str:
@@ -1539,7 +1604,16 @@ class LaTeXBuilder(IRBuilder):
             ):
                 inner = c[1] if isinstance(c, list) and len(c) > 1 else c if isinstance(c, list) else []
                 parts.append(LaTeXBuilder._raw_inlines_to_text(inner if isinstance(inner, list) else []))
-            elif t == "Code" or t == "Math":
+            elif t == "Math":
+                # Keep the delimiters: the flat text is re-emitted as Markdown,
+                # so dropping them turned $x$ into plain prose.
+                parts.append(f"${c[1]}$" if isinstance(c, list) and len(c) > 1 else "")
+            elif t == "Cite":
+                # Citation inlines used to be dropped entirely (abstract text
+                # lost its \cite markers). Keep the rendered citation text.
+                inner = c[1] if isinstance(c, list) and len(c) > 1 else []
+                parts.append(LaTeXBuilder._raw_inlines_to_text(inner if isinstance(inner, list) else []))
+            elif t == "Code":
                 parts.append(str(c[1]) if isinstance(c, list) and len(c) > 1 else "")
             elif t == "Quoted":
                 inner = c[1] if isinstance(c, list) and len(c) > 1 else []

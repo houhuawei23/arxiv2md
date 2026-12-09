@@ -10,6 +10,7 @@ sometimes as private names, dragging a latex→network dependency along.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 
 def _norm_name(s: str) -> str:
@@ -205,3 +206,19 @@ def clean_citation_key_token(token: str) -> str:
     also broke CJK names (audit5 R-14).
     """
     return re.sub(r"[^\w]", "", token)
+
+
+def read_text_lossless(path: Path) -> str:
+    """Read *path* without silently dropping characters.
+
+    UTF-8 is the normal case; any other byte sequence falls back to
+    latin-1, which maps every byte to a character. ``errors="ignore"``
+    (the previous behavior at the TeX read sites) dropped non-UTF-8
+    accents and CJK bytes entirely, changing the source text and, for
+    TeX, the token stream handed to Pandoc.
+    """
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")

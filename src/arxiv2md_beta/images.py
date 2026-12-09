@@ -22,6 +22,7 @@ from arxiv2md_beta.contracts import TexSourceInfo
 from arxiv2md_beta.exceptions import ImageProcessingError, PDFConversionError
 from arxiv2md_beta.utils.concurrency import concurrency_slot
 from arxiv2md_beta.utils.progress import iterable_task_progress
+from arxiv2md_beta.utils.text import read_text_lossless
 
 
 def _init_pdf_worker() -> None:  # pragma: no cover - runs in worker processes
@@ -67,7 +68,7 @@ def _compile_tex_figures(tex_source_info: TexSourceInfo, images_dir: Path) -> li
     source = main.read_text(encoding="utf-8", errors="replace")
     preamble = source.split(r"\begin{document}", 1)[0]
     snippets = sorted(tex_source_info.extracted_dir.rglob("*.tex"))
-    snippets = [p for p in snippets if p != main and ("tikzpicture" in p.read_text(encoding="utf-8", errors="ignore"))]
+    snippets = [p for p in snippets if p != main and ("tikzpicture" in read_text_lossless(p))]
     # audit6 B14: serial pdflatex costs up to 45s + 30s per snippet — an
     # unbounded rglob on a TeX-heavy archive could stall a conversion for
     # hours. Cap the compilation budget (images.tikz_snippet_cap, 0 =

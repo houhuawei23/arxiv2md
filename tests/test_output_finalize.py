@@ -152,6 +152,8 @@ async def test_finalize_convert_output_writes_md(tmp_path: Path) -> None:
     assert out.is_dir()
     mds = list(out.glob("*.md"))
     assert mds and mds[0].read_text(encoding="utf-8")
+    # Completion sentinel: idempotency may only adopt a fully persisted dir.
+    assert (out / ".arxiv2md-complete").exists()
 
 
 @pytest.mark.asyncio

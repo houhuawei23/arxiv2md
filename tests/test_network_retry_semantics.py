@@ -175,3 +175,45 @@ async def test_pdf_download_rejects_html_error_page(monkeypatch: pytest.MonkeyPa
     with pytest.raises(NonRetryableNetworkError):
         await fetch_mod.fetch_arxiv_pdf("2501.12345v1", out, version="v1", use_cache=False)
     assert not out.exists()
+
+
+@respx.mock
+async def test_deterministic_transport_error_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """UnsupportedProtocol cannot succeed on retry: one attempt, no backoff."""
+    import httpx
+
+    from arxiv2md_beta.network import retry as retry_mod
+
+    sleeps: list[float] = []
+
+    async def _record(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(retry_mod.asyncio, "sleep", _record)
+    route = respx.get(URL).mock(side_effect=httpx.UnsupportedProtocol("unsupported scheme"))
+
+    assert await retry_mod.request_with_retries(URL) is None
+    assert route.call_count == 1
+    assert sleeps == []
+
+
+async def test_strict_loop_surfaces_deterministic_error_as_non_retryable() -> None:
+    """A redirect loop must not burn the budget; it maps to the typed error."""
+    import httpx
+
+    from arxiv2md_beta.network import retry as retry_mod
+
+    calls = 0
+
+    async def attempt(_n: int) -> str:
+        nonlocal calls
+        calls += 1
+        raise httpx.TooManyRedirects("redirect loop")
+
+    with pytest.raises(NonRetryableNetworkError):
+        await retry_mod.strict_http_retry_loop(
+            attempt,
+            label="test",
+            exhausted=retry_mod.network_error_exhausted("should not be reached"),
+        )
+    assert calls == 1

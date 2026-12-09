@@ -15,7 +15,7 @@ from arxiv2md_beta.ir.document import DocumentIR
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.sources.latex.tex_source import ArchiveExtractionError, extract_local_archive
 from arxiv2md_beta.utils.logging_config import get_logger
-from arxiv2md_beta.utils.text import find_matching_brace_end
+from arxiv2md_beta.utils.text import find_matching_brace_end, read_text_lossless
 
 logger = get_logger()
 
@@ -137,7 +137,7 @@ async def _ingest_latex_archive(
     # Pre-extract metadata from raw TeX (best-effort, for output-dir naming).
     assert tex_source_info.main_tex_file is not None, "main_tex_file is required for local LaTeX archive"
     try:
-        tex_content_raw = tex_source_info.main_tex_file.read_text(encoding="utf-8", errors="ignore")
+        tex_content_raw = read_text_lossless(tex_source_info.main_tex_file)
         title = _extract_title_from_tex(tex_content_raw) or query.title
         authors = _extract_authors_from_tex(tex_content_raw) or query.authors
         abstract = _extract_abstract_from_tex(tex_content_raw)

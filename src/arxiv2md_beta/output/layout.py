@@ -17,6 +17,10 @@ from arxiv2md_beta.config.schema import AppSettings
 # truth for both directory layout and file finalization.
 FIXED_INTERNAL_SCHEMES = frozenset({"paper-pipeline", "arxiv-ym"})
 
+# Written only after every artifact of a conversion has landed; the
+# idempotency scan requires it (see find_completed_output_dir).
+COMPLETION_SENTINEL_FILENAME = ".arxiv2md-complete"
+
 
 def determine_output_dir(output: str | None, settings: AppSettings | None = None) -> Path:
     """Resolve base output directory from CLI string or config default.
@@ -288,14 +292,18 @@ def find_completed_output_dir(base_output_dir: Path, identity: str) -> Path | No
     """Return the output directory where ``identity`` was already converted.
 
     A directory counts as completed when its ``.arxiv2md-paper`` marker exists
-    and matches ``identity`` exactly, and the directory contains at least one
-    non-empty ``.md`` file. Directories without a marker are never adopted —
-    an unrelated directory that happens to contain Markdown must not swallow
-    a conversion. A legacy *empty* marker is likewise never a completion match:
-    treating it as a wildcard would make one leftover debris directory skip
-    every future conversion of any paper. Empty markers are only adopted at
-    claim time (:func:`_claim_paper_output_dir`), under the same directory
-    name. Returns None otherwise.
+    and matches ``identity`` exactly, its ``.arxiv2md-complete`` sentinel is
+    present, and the directory contains at least one non-empty ``.md`` file.
+    The sentinel is written only after every artifact (main Markdown, sidecars,
+    manifest) has landed: without it a crash between the main file and the
+    sidecars was indistinguishable from success and the conversion was never
+    retried. Directories without a marker are never adopted — an unrelated
+    directory that happens to contain Markdown must not swallow a conversion.
+    A legacy *empty* marker is likewise never a completion match: treating it
+    as a wildcard would make one leftover debris directory skip every future
+    conversion of any paper. Empty markers are only adopted at claim time
+    (:func:`_claim_paper_output_dir`), under the same directory name. Returns
+    None otherwise.
 
     Used by the convert runner to skip re-ingestion (resume / idempotency);
     ``--force`` bypasses the check.
@@ -311,9 +319,27 @@ def find_completed_output_dir(base_output_dir: Path, identity: str) -> Path | No
         existing = marker.read_text(encoding="utf-8", errors="replace").strip()
         if existing != identity:
             continue
-        if _has_nonempty_markdown(entry):
+        if _is_completed(entry):
             return entry
     return None
+
+
+def _is_completed(directory: Path) -> bool:
+    """Shared completion predicate for the single-dir and batch-index scans."""
+    return (directory / COMPLETION_SENTINEL_FILENAME).exists() and _has_nonempty_markdown(directory)
+
+
+def write_completion_sentinel(output_dir: Path) -> Path:
+    """Mark *output_dir* as fully persisted.
+
+    Called only after every artifact (main Markdown, sidecars, manifest,
+    structured export) has landed; :func:`find_completed_output_dir` treats a
+    directory without it as incomplete, so a crash mid-persist is retried
+    instead of silently skipped. Existence is the signal, hence empty content.
+    """
+    sentinel = output_dir / COMPLETION_SENTINEL_FILENAME
+    sentinel.write_text("", encoding="utf-8")
+    return sentinel
 
 
 def _has_nonempty_markdown(directory: Path) -> bool:
@@ -356,7 +382,7 @@ class CompletedIdentityIndex:
                 if not marker.exists():
                     continue
                 existing = marker.read_text(encoding="utf-8", errors="replace").strip()
-                if existing and existing not in by_identity and _has_nonempty_markdown(entry):
+                if existing and existing not in by_identity and _is_completed(entry):
                     by_identity[existing] = entry
         return cls(by_identity)
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from loguru import logger
 
 from arxiv2md_beta.utils.latex_mask import build_latex_ignored_mask
+from arxiv2md_beta.utils.text import read_text_lossless
 
 _INCLUDE_PATTERN = re.compile(r"\\(?:input|include)\{([^}]+)\}")
 _LSTINPUT_PATTERN = re.compile(r"\\lstinputlisting(?:\[[^\]]*\])?\{([^}]+)\}")
@@ -135,7 +136,7 @@ def _resolve_includes_recursive(
         stack.discard(tex_file)
         return ""
 
-    content = tex_file.read_text(encoding="utf-8", errors="ignore")
+    content = read_text_lossless(tex_file)
     ignored = build_latex_ignored_mask(content)
 
     def replace_include(match: re.Match[str]) -> str:
@@ -190,7 +191,7 @@ def _resolve_includes_recursive(
         for p in candidates:
             if p.exists() and p.is_file() and _within_base_dir(p, base_dir):
                 try:
-                    body = p.read_text(encoding="utf-8", errors="ignore")
+                    body = read_text_lossless(p)
                     return "\n```\n" + body.rstrip() + "\n```\n"
                 except (OSError, PermissionError, UnicodeDecodeError):
                     pass
@@ -230,7 +231,7 @@ def _resolve_bibliography(content: str, base_dir: Path, tex_file: Path) -> str:
         for cand in candidates:
             if cand.exists() and cand.is_file():
                 try:
-                    body = cand.read_text(encoding="utf-8", errors="ignore")
+                    body = read_text_lossless(cand)
                     return "\n" + _strip_bbl_preamble(body) + "\n"
                 except (OSError, UnicodeDecodeError):
                     pass

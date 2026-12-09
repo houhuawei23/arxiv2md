@@ -25,7 +25,7 @@ from arxiv2md_beta.network.download import (
     is_cache_fresh,
     with_mirror_fallback,
 )
-from arxiv2md_beta.utils.text import macro_block_brace_end
+from arxiv2md_beta.utils.text import macro_block_brace_end, read_text_lossless
 
 
 def _info_paths_intact(info: TexSourceInfo) -> bool:
@@ -574,7 +574,7 @@ def _find_main_tex_file(extracted_dir: Path) -> Path | None:
         if tex_file.parent != extracted_dir:
             continue
         try:
-            content = tex_file.read_text(encoding="utf-8", errors="ignore")
+            content = read_text_lossless(tex_file)
             if "\\documentclass" in content and "\\begin{document}" in content:
                 return tex_file
         except OSError:

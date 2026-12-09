@@ -24,6 +24,7 @@ from arxiv2md_beta.output.layout import (
     build_output_basename,
     create_paper_output_dir,
     determine_output_dir,
+    write_completion_sentinel,
 )
 from arxiv2md_beta.output.manifest import build_paper_manifest, write_paper_manifest
 from arxiv2md_beta.output.markdown.utils import count_tokens
@@ -290,6 +291,7 @@ async def _finalize_pdf_only_output(
         status="pdf_only",
     )
     write_paper_manifest(paper_output_dir, manifest)
+    write_completion_sentinel(paper_output_dir)
     return paper_output_dir
 
 
@@ -449,4 +451,6 @@ async def persist_ingestion_output(
     if log_local_success:
         logger.info("Local archive processed successfully (no PDF download for local archives)")
 
+    # Last statement: everything (main md, sidecars, PDF, manifest) landed.
+    write_completion_sentinel(paper_output_dir)
     return paper_output_dir

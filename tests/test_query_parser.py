@@ -149,3 +149,23 @@ class TestLocalArchiveParsing:
         """Parse non-existent archive raises error."""
         with pytest.raises(UserInputError):
             parse_local_archive("/nonexistent/paper.tar.gz")
+
+
+class TestLocalCacheIdentity:
+    """Local inputs must key their cache on the file, not on the invocation."""
+
+    def test_same_archive_reuses_cache_dir(self, tmp_path: Path):
+        archive = tmp_path / "paper.tar.gz"
+        archive.write_bytes(b"fake")
+        first = parse_local_archive(str(archive))
+        second = parse_local_archive(str(archive))
+        assert first.id == second.id
+        assert first.cache_dir == second.cache_dir
+
+    def test_changed_archive_gets_new_cache_dir(self, tmp_path: Path):
+        archive = tmp_path / "paper.tar.gz"
+        archive.write_bytes(b"fake")
+        first = parse_local_archive(str(archive))
+        archive.write_bytes(b"changed content")
+        second = parse_local_archive(str(archive))
+        assert first.id != second.id

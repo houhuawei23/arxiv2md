@@ -442,6 +442,38 @@ class TestLaTeXBuilderContentCoverage:
         assert "Comparison of methods" in md  # caption
 
 
+class TestLaTeXBuilderFlatText:
+    """Plain-text flattening must keep math, cites and non-paragraph cell blocks."""
+
+    def test_abstract_keeps_math_and_citation(self):
+        from arxiv2md_beta.ir import LaTeXBuilder, MarkdownEmitter
+
+        tex = (
+            r"\documentclass{article}\begin{document}"
+            r"\begin{abstract}We bound $\alpha^2$ following \cite{smith}.\end{abstract}"
+            r"\section{Body}Text.\end{document}"
+        )
+        doc = LaTeXBuilder().build(tex, arxiv_id="t")
+        md = MarkdownEmitter().emit(doc)
+        assert "$\\alpha^2$" in md, md
+        assert "smith" in md, md
+
+    def test_table_cell_keeps_list_content(self):
+        from arxiv2md_beta.ir import LaTeXBuilder, MarkdownEmitter
+
+        tex = (
+            r"\documentclass{article}\begin{document}"
+            r"\begin{table}\begin{tabular}{l}"
+            r"\begin{itemize}\item alpha\item beta\end{itemize}"
+            r"\end{tabular}\caption{Cell list table.}\end{table}"
+            r"\end{document}"
+        )
+        doc = LaTeXBuilder().build(tex, arxiv_id="t")
+        md = MarkdownEmitter().emit(doc)
+        assert "alpha" in md, md
+        assert "beta" in md, md
+
+
 class TestExtensionProbeRelativePaths:
     """R1.3: extension probing must emit portable relative paths."""
 

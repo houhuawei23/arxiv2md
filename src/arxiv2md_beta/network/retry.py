@@ -16,6 +16,11 @@ from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_
 
 T = TypeVar("T")
 
+# Transport failures that cannot succeed on retry: the URL scheme is
+# unsupported or the redirect budget is already blown. Retrying only burns
+# the backoff budget (same class as a deterministic HTTP 4xx).
+NON_RETRYABLE_REQUEST_ERRORS = (httpx.UnsupportedProtocol, httpx.TooManyRedirects)
+
 
 def compute_backoff(base_s: float, attempt: int, *, jitter: float = 0.5) -> float:
     """Exponential backoff with multiplicative jitter.
@@ -76,6 +81,9 @@ async def request_with_retries(
                 logger.debug(f"{who} returned HTTP {r.status_code}; giving up")
                 return None
         except httpx.RequestError as exc:
+            if isinstance(exc, NON_RETRYABLE_REQUEST_ERRORS):
+                logger.debug(f"{who} failed deterministically: {exc}")
+                return None
             last_err = str(exc)
 
         if attempt < h.fetch_max_retries:
@@ -131,6 +139,12 @@ async def strict_http_retry_loop(
             return await attempt(n)
         except NonRetryableNetworkError:
             raise
+        except NON_RETRYABLE_REQUEST_ERRORS as exc:
+            # Deterministic transport failure (bad scheme, redirect loop):
+            # surface it as the typed non-retryable error the callers'
+            # exit-code contract already understands instead of spending
+            # the whole backoff budget on it.
+            raise NonRetryableNetworkError(f"{label}: {exc}") from exc
         except retryable as exc:
             last_exc = exc
             logger.debug(f"{label}: attempt {n + 1}/{h.fetch_max_retries + 1} failed: {exc}")

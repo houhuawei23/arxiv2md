@@ -29,9 +29,10 @@ from urllib.parse import parse_qs, urljoin, urlparse
 import yaml
 from bs4 import BeautifulSoup, Tag
 
+from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError, StorageError
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
-from arxiv2md_beta.output.layout import _claim_paper_output_dir
+from arxiv2md_beta.output.layout import _claim_paper_output_dir, write_completion_sentinel
 from arxiv2md_beta.params import ConvertParams
 from arxiv2md_beta.utils.atomic_io import atomic_write_bytes_sync, atomic_write_text_sync
 from arxiv2md_beta.utils.logging_config import get_logger
@@ -98,8 +99,14 @@ async def ingest_web_article(params: ConvertParams, query: WebQuery, base_output
     else:
         images_dir = article_dir / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
-        article.markdown = await _localize_images(article.markdown, images_dir)
-    await asyncio.to_thread(_write_output, article_dir, article)
+        article.markdown = await _localize_images(article.markdown, images_dir, max_concurrency=params.concurrency)
+    front_matter = params.md_front_matter
+    if front_matter is None:
+        front_matter = get_settings().output.md_front_matter
+    await asyncio.to_thread(_write_output, article_dir, article, include_front_matter=front_matter)
+    # Same completion contract as the paper path: the idempotency scan
+    # only adopts directories whose artifacts all landed.
+    write_completion_sentinel(article_dir)
 
     logger.info(f"[web] {article.title!r} → {article_dir}")
     return article_dir
@@ -542,7 +549,7 @@ def _has_mega_paragraph(markdown: str, *, max_line_chars: int = 5000) -> bool:
 # ── Image localization ───────────────────────────────────────────────
 
 
-async def _localize_images(markdown: str, images_dir: Path) -> str:
+async def _localize_images(markdown: str, images_dir: Path, *, max_concurrency: int | None = None) -> str:
     """Download http(s) images referenced in *markdown* into *images_dir*.
 
     Rewrites every successfully downloaded reference to a relative
@@ -563,7 +570,9 @@ async def _localize_images(markdown: str, images_dir: Path) -> str:
             urls.append(u)
 
     client = get_http_client()
-    sem = asyncio.Semaphore(_DOWNLOAD_CONCURRENCY)
+    # --concurrency overrides the module default, same as the paper path's
+    # image pipeline (params.concurrency maps to the download semaphore).
+    sem = asyncio.Semaphore(max_concurrency or _DOWNLOAD_CONCURRENCY)
 
     async def grab(u: str) -> tuple[str, bytes | None, str]:
         async with sem:
@@ -633,27 +642,28 @@ def _guess_ext(url: str, resp) -> str | None:
 # ── Output ───────────────────────────────────────────────────────────
 
 
-def _write_output(article_dir: Path, article: WebArticle) -> None:
+def _write_output(article_dir: Path, article: WebArticle, *, include_front_matter: bool = True) -> None:
     # audit6 B7: the hand-rolled front matter broke on real inputs — an
     # unquoted `source: <url>#frag` turned the fragment into a YAML comment,
     # and _yaml_escape never escaped backslashes inside its double-quoted
     # scalars. pyyaml's dumper quotes every shape correctly; insertion order
     # preserves the old key order and allow_unicode keeps CJK titles literal.
-    meta: dict[str, str] = {"title": article.title}
-    if article.account:
-        meta["account"] = article.account
-    if article.author:
-        meta["author"] = article.author
-    if article.date:
-        meta["date"] = article.date
-    meta["source"] = redact_sensitive_query(article.source_url)
-    fm_lines = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9).splitlines()
+    if include_front_matter:
+        meta: dict[str, str] = {"title": article.title}
+        if article.account:
+            meta["account"] = article.account
+        if article.author:
+            meta["author"] = article.author
+        if article.date:
+            meta["date"] = article.date
+        meta["source"] = redact_sensitive_query(article.source_url)
+        fm_lines = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9).splitlines()
+        text = "\n".join(["---", *fm_lines, "---", ""]) + article.markdown
+    else:
+        text = article.markdown
     # Atomic write: the idempotency check treats any non-empty *.md as a
     # finished article, so a crash mid-write must not leave a torn index.md.
-    atomic_write_text_sync(
-        article_dir / "index.md",
-        "\n".join(["---", *fm_lines, "---", ""]) + article.markdown,
-    )
+    atomic_write_text_sync(article_dir / "index.md", text)
     for w in article.warnings:
         logger.warning(f"[web] {w}")
 

@@ -52,6 +52,7 @@ def _make_completed_dir(base: Path, identity: str) -> Path:
     d.mkdir(parents=True)
     (d / ".arxiv2md-paper").write_text(identity + "\n", encoding="utf-8")
     (d / "paper.md").write_text("# done\n", encoding="utf-8")
+    (d / ".arxiv2md-complete").write_text("", encoding="utf-8")
     return d
 
 

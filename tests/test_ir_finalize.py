@@ -92,6 +92,15 @@ class TestRefAnchorSpacing:
         anchor_idx = next(i for i, ln in enumerate(lines) if ln.startswith('<a id="ref-1"'))
         assert lines[anchor_idx - 1] == "", "anchor glued to the heading line"
 
+    def test_existing_bibitem_number_is_not_duplicated(self):
+        """ArXiv HTML bibitems carry their [N] as text; the authoritative one replaces it."""
+        from arxiv2md_beta.ingestion.finalize.finalize import _number_reference_entries
+
+        md = "- [1] Smith et al. (2024)\n- [2] Doe et al. (2023)\n"
+        out = _number_reference_entries(md, include_anchors=False)
+        assert out.split("\n")[0] == "- [1] Smith et al. (2024)"
+        assert "[1] [1]" not in out
+
     def test_no_anchor_mode_untouched(self):
         from arxiv2md_beta.ingestion.finalize.finalize import _number_reference_entries
 

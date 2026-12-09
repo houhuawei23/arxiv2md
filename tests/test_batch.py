@@ -193,6 +193,7 @@ async def test_run_batch_flow_resume_skips_completed(tmp_path: Path) -> None:
     out_dir.mkdir(parents=True)
     (out_dir / ".arxiv2md-paper").write_text("2501.11120\n", encoding="utf-8")
     (out_dir / "paper.md").write_text("# done\n", encoding="utf-8")
+    (out_dir / ".arxiv2md-complete").write_text("", encoding="utf-8")
 
     mock = AsyncMock(return_value=Path("/tmp/out"))
     template = _template(output=str(tmp_path))

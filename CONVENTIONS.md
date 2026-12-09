@@ -45,7 +45,7 @@
 
 ### 3.2 测试与门禁
 
-- `uv run pytest tests/ -q` 全量；黄金快照 `tests/test_golden_snapshot.py` 固化 builder→pipeline→emitter 全链路输出，有意变更输出时用 `GOLDEN_REGEN=1` 重生成，人工确认 diff 再提交。
+- `uv run pytest tests/ -q` 全量；黄金快照 `tests/test_golden_snapshot.py` 固化 builder→pipeline→emitter 全链路输出（LaTeX 与 HTML 默认路径各一组），有意变更输出时用 `GOLDEN_REGEN=1` 重生成，人工确认 diff 再提交。
 - 集成测试若未关 `use_cache` 可能命中 `~/.cache/arxiv2md-beta` 真实缓存从而绕过 `respx` mock；相关用例对 `fetch_arxiv_html` 用 `use_cache=False`。
 - 静态门禁：`ruff check` / `ruff format --check` / `mypy`；`git config core.hooksPath .githooks` 启用提交门禁（gitleaks + pre-commit + ruff + mypy）。hooksPath 不随仓库分发，新 clone 后需手动执行一次。
 - 发版：只在 `pyproject.toml` 改 version → `uv sync` → 重装用户级（详见 `docs/OPERATIONS.md`）；`CHANGELOG.md` 记录用户可见变更。

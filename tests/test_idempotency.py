@@ -35,6 +35,7 @@ def _make_completed(tmp_path: Path, *, identity: str = "2501.11120") -> Path:
     out.mkdir(parents=True)
     (out / ".arxiv2md-paper").write_text(identity + "\n", encoding="utf-8")
     (out / "paper.md").write_text("# real content\n", encoding="utf-8")
+    (out / ".arxiv2md-complete").write_text("", encoding="utf-8")
     return out
 
 
@@ -61,6 +62,19 @@ def test_find_completed_ignores_empty_markdown(tmp_path: Path) -> None:
     out.mkdir(parents=True)
     (out / ".arxiv2md-paper").write_text("2501.11120\n", encoding="utf-8")
     (out / "paper.md").write_text("", encoding="utf-8")
+    assert find_completed_output_dir(tmp_path, "2501.11120") is None
+
+
+def test_find_completed_requires_completion_sentinel(tmp_path: Path) -> None:
+    """A dir with marker + main md but no sentinel is a crashed persist, not a success.
+
+    The marker is claimed before conversion and the main file is written before
+    the sidecars/manifest, so adopting it here would silently skip the repair.
+    """
+    out = tmp_path / "202501-Arxiv-Some-Paper"
+    out.mkdir(parents=True)
+    (out / ".arxiv2md-paper").write_text("2501.11120\n", encoding="utf-8")
+    (out / "paper.md").write_text("# real content\n", encoding="utf-8")
     assert find_completed_output_dir(tmp_path, "2501.11120") is None
 
 
