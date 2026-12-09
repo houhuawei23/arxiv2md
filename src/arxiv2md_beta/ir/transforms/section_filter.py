@@ -114,15 +114,22 @@ class SectionFilterPass(IRPass):
         Introduction`` does not match "Introduction and Related Work"), plus
         struct_id matching.
         """
-        section.children = [c for c in section.children if self._should_keep(c, mode)]
-
         normalized = normalize_section_title(section.title or "")
         matches = normalized in self._selected_titles or section.struct_id in self.selected
+
+        if mode == "include" and matches:
+            # A selected parent keeps its whole subtree. Filtering children
+            # first used to discard every unselected subsection under a
+            # selected parent ("Methods" alone yielded "Methods" with no
+            # Training/Evaluation content).
+            return True
+
+        section.children = [c for c in section.children if self._should_keep(c, mode)]
 
         if mode == "include":
             # Keep a non-matching parent when any of its (already filtered)
             # children matched, so "Introduction / Introduction > Datasets"
             # keeps the parent containing only the matched child.
-            return matches or bool(section.children)
+            return bool(section.children)
         else:  # exclude
             return not matches

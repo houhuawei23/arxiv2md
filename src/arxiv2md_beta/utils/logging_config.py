@@ -54,6 +54,17 @@ _VALUE_OPTS = {
 }
 
 
+_SENSITIVE_QUERY_RE = re.compile(
+    r"([?&](?:token|access_token|auth|key|api_key|apikey|secret|signature|sig|sn)=)[^&\s]+",
+    re.IGNORECASE,
+)
+
+
+def redact_sensitive_query(text: str) -> str:
+    """Mask credential-bearing query parameters before logging a command line."""
+    return _SENSITIVE_QUERY_RE.sub(r"\1***", text)
+
+
 def sanitize_label(raw: str, *, max_length: int = 60) -> str:
     """Reduce an argv token to a filesystem-safe log label."""
     if "://" in raw:
@@ -233,7 +244,7 @@ def log_per_run_enabled(s: AppSettings) -> bool:
 def _log_run_header(s: AppSettings) -> None:
     from arxiv2md_beta import __version__
 
-    logger.info(f"Run started | command: {shlex.join(sys.argv)}")
+    logger.info(f"Run started | command: {redact_sensitive_query(shlex.join(sys.argv))}")
     logger.info(
         f"Run context | version={__version__} python={sys.version.split()[0]} pid={os.getpid()} cwd={Path.cwd()}"
     )

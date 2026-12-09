@@ -99,8 +99,10 @@ async def fetch_text_with_retries(url: str, *, label: str, not_found_error: Call
             response = await client.get(url)
         raise_for_arxiv_status(response, not_found_error=not_found_error)
         content_type = response.headers.get("content-type", "")
-        if "text/html" not in content_type:
-            raise NetworkError(f"Unexpected content-type: {content_type}")
+        # XHTML is a valid arXiv/ar5iv serving form; treating it as unexpected
+        # put a deterministic error through three pointless retries.
+        if not any(kind in content_type for kind in ("text/html", "application/xhtml+xml")):
+            raise NonRetryableNetworkError(f"Unexpected content-type: {content_type}")
         return response.text
 
     return await strict_http_retry_loop(

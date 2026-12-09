@@ -17,32 +17,46 @@ def _norm_name(s: str) -> str:
     return " ".join(s.lower().replace(".", " ").split())
 
 
+def _split_name(s: str) -> tuple[str, list[str]]:
+    """Split a personal name into ``(last_name, given_tokens)``.
+
+    Tolerates both ``"First Middle Last"`` and ``"Last, First Middle"``.
+    """
+    if "," in s:
+        last, _, given = s.partition(",")
+        return last.strip().lower(), _norm_name(given).split()
+    parts = _norm_name(s).split()
+    if not parts:
+        return "", []
+    return parts[-1], parts[:-1]
+
+
 def names_match(a: str, b: str) -> bool:
     """Loose personal-name equality for merging author identities.
 
-    Matches on the normalized full name or on the shared last name
-    (tolerating "Last, First" vs "First Last" order).
+    Requires the last names to agree *and* the given names to be compatible:
+    equal, one a prefix of the other ("John"/"Jonathan"), or an initial
+    ("J." vs "John"). Surname-only matching is kept for either side when one
+    side carries no given name at all, but two distinct given names ("John
+    Smith" vs "Jane Smith") no longer merge — that used to hand both authors
+    the same OpenAlex affiliations and ORCID.
     """
     if not a or not b:
         return False
     if _norm_name(a) == _norm_name(b):
         return True
-    pa = a.split()
-    pb = b.split()
-    if not pa or not pb:
+    last_a, given_a = _split_name(a)
+    last_b, given_b = _split_name(b)
+    if not last_a or last_a != last_b:
         return False
-    if pa[-1].lower() == pb[-1].lower():
+    if not given_a or not given_b:
         return True
-    # "Last, First" vs "First Last"
-    if "," in a:
-        last_a = a.split(",")[0].strip().lower()
-        if last_a == pb[-1].lower():
-            return True
-    if "," in b:
-        last_b = b.split(",")[0].strip().lower()
-        if last_b == pa[-1].lower():
-            return True
-    return False
+    ga, gb = given_a[0], given_b[0]
+    if ga == gb:
+        return True
+    if len(ga) == 1 or len(gb) == 1:
+        return ga[0] == gb[0]
+    return ga.startswith(gb) or gb.startswith(ga)
 
 
 def dedupe_strings(parts: list[str]) -> list[str]:

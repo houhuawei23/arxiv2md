@@ -298,59 +298,80 @@ class TestVisitorDispatch:
         assert v.hit is True
 
 
-def test_child_specs_cover_all_container_types():
-    """Regression: _CHILD_SPECS must list every IR node type that nests children.
+def _ir_child_fields(cls: type) -> set[str]:
+    """Names of fields on *cls* whose annotation can hold IR nodes."""
+    from typing import get_args
 
-    A new container node added without registering here would have its children
-    silently skipped by walk() — silent data loss for any walk-based transform
-    or collector.
+    from arxiv2md_beta.ir.core import IRNode
+
+    def mentions(node: object) -> bool:
+        if isinstance(node, type) and issubclass(node, IRNode):
+            return True
+        if isinstance(node, str):
+            return node in _IR_CLASS_NAMES
+        return any(mentions(arg) for arg in get_args(node))
+
+    return {name for name, field in cls.model_fields.items() if name != "type" and mentions(field.annotation)}
+
+
+def _all_ir_classes() -> list[type]:
+    from arxiv2md_beta.ir import assets, blocks, document, inlines
+    from arxiv2md_beta.ir.core import IRNode
+
+    classes: dict[str, type] = {}
+    for module in (assets, blocks, document, inlines):
+        for value in vars(module).values():
+            if isinstance(value, type) and issubclass(value, IRNode) and value is not IRNode:
+                classes[value.__name__] = value
+    return list(classes.values())
+
+
+_IR_CLASS_NAMES = {c.__name__ for c in _all_ir_classes()}
+
+
+def test_child_specs_cover_every_child_field():
+    """Field-level (not type-level) guard for ``_CHILD_SPECS``.
+
+    The previous guard only checked that each container *type* had an entry, so
+    adding a new field to an already-registered node (exactly how
+    ``figure.images``, ``algorithm.steps`` and ``document.footnotes`` were
+    missed) still passed. This walks every pydantic field whose annotation can
+    hold IR nodes and requires the attribute in the child spec.
     """
-    from arxiv2md_beta.ir import blocks as blocks_mod
-    from arxiv2md_beta.ir import inlines as inlines_mod
     from arxiv2md_beta.ir.visitor import _CHILD_SPECS
 
-    # Container inline types (carry list[InlineUnion]).
-    inline_containers = {
-        cls
-        for name, cls in vars(inlines_mod).items()
-        if isinstance(cls, type)
-        and issubclass(cls, inlines_mod.InlineIR)
-        and hasattr(cls, "model_fields")
-        and any("InlineUnion" in str(getattr(cls.model_fields[f], "annotation", "")) for f in cls.model_fields)
+    allowed_kinds = {
+        "inline",
+        "inline_list",
+        "inline_list_list",
+        "block",
+        "block_list",
+        "section",
+        "asset",
+        "author",
+        "object",
     }
-    # Container block types (carry list[BlockUnion] / list[list[BlockUnion]] / list[InlineUnion]).
-    block_containers = {
-        cls
-        for name, cls in vars(blocks_mod).items()
-        if isinstance(cls, type)
-        and issubclass(cls, blocks_mod.BlockIR)
-        and hasattr(cls, "model_fields")
-        and any(
-            "BlockUnion" in str(getattr(cls.model_fields[f], "annotation", ""))
-            or "InlineUnion" in str(getattr(cls.model_fields[f], "annotation", ""))
-            for f in cls.model_fields
-        )
-    }
-
-    for cls in inline_containers | block_containers:
-        # Instantiate with defaults to read .type, then check registration.
-        try:
-            instance = cls()  # type: ignore[call-arg]
-        except Exception:
-            # Some classes require args (e.g. EquationIR.latex); skip those —
-            # they are leaf content nodes without default-constructible children.
+    checked = 0
+    for cls in _all_ir_classes():
+        type_literal = cls.model_fields["type"].default
+        if not isinstance(type_literal, str) or not type_literal:
             continue
-        type_literal = getattr(instance, "type", None)
-        if type_literal is None:
+        expected = _ir_child_fields(cls)
+        if not expected:
             continue
-        assert type_literal in _CHILD_SPECS, (
-            f"Container IR type {cls.__name__} (type={type_literal!r}) is missing from "
-            f"_CHILD_SPECS — walk() will silently skip its children."
+        checked += 1
+        specs = _CHILD_SPECS.get(type_literal, [])
+        registered = {attr for attr, _kind in specs}
+        missing = expected - registered
+        assert not missing, (
+            f"{cls.__name__} ({type_literal}): field(s) {sorted(missing)} missing from "
+            f"_CHILD_SPECS — walk() silently skips them."
         )
-
-    # Document and Section are the structural containers.
-    assert "document" in _CHILD_SPECS
-    assert "section" in _CHILD_SPECS
+        stale = registered - set(cls.model_fields)
+        assert not stale, f"{cls.__name__}: _CHILD_SPECS lists nonexistent field(s) {sorted(stale)}"
+        bad_kinds = {kind for _attr, kind in specs} - allowed_kinds
+        assert not bad_kinds, f"{cls.__name__}: unknown child kind(s) {sorted(bad_kinds)}"
+    assert checked >= 12, f"reflection found only {checked} child-bearing IR models"
 
 
 def test_walk_reaches_assets_and_authors():

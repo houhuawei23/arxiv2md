@@ -42,3 +42,19 @@ def test_write_bundle_does_not_mutate_doc(tmp_path) -> None:
     assert sec["struct_id"] == "sec_1"
     assert sec["blocks"][0]["id"] == "sec_1:b0:figure", "synthetic block id kept stable"
     assert result["paths"]["paper.document.json"] == "paper.document.json"
+
+
+def test_document_json_includes_footnotes(tmp_path) -> None:
+    import json
+
+    from arxiv2md_beta.ir import DocumentIR, PaperMetadata, ParagraphIR, TextIR
+    from arxiv2md_beta.ir.document import FootnoteIR
+
+    doc = DocumentIR(
+        metadata=PaperMetadata(arxiv_id="x"),
+        footnotes=[FootnoteIR(number=1, blocks=[ParagraphIR(inlines=[TextIR(text="note body")])])],
+    )
+    JsonEmitter(mode="document").write_bundle(doc, tmp_path)
+    data = json.loads((tmp_path / "paper.document.json").read_text(encoding="utf-8"))
+    assert data["footnotes"][0]["number"] == 1
+    assert "note body" in json.dumps(data, ensure_ascii=False)

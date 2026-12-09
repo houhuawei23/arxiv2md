@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed（2026-12-09 全项目审计：数据丢失、错误输出与静默降级）
+
+**LaTeX / Pandoc 路径**
+
+- **描述列表整段丢失（P0）**：Pandoc `DefinitionList` 无分支，`\begin{description}` 内容只剩 `<!-- unhandled pandoc block -->`（真实论文 2602.14778，181 篇缓存 TeX 中 7 篇）。新增 `DefinitionList → ListIR`（粗体条目 + 定义块）。
+- **Pandoc 预清洗**：`\newtcolorbox{promptbox}[1]{...#1}` 等样式宏定义与带参数的 `\def\name#1#2...` 会让 Pandoc 直接中止（24/181 真实 TeX）。样式宏定义整体移除，delimited `\def` 改写为 `\newcommand`；不再让 13% 语料静默变成 exit 4。
+- **参考文献编号错位**：`\bibitem` 计数未跳过注释/verbatim，注释掉一条会让其后所有 `[N]` 整体错位；计数复用 `_build_ignored_mask`。
+- **`\citeyearpar` 等变体**：原始 LaTeX 泄漏并按 `[key]` 重复；匹配改为 `cite*` 前缀族。
+
+**HTML 路径**
+
+- **块级 `<img>/<object>` 裸 HTML**：挂在 `div.ltx_para` 下的图片走 RawBlockIR，图片既未本地化又泄漏标签（2611.21373）；新增块级图片分支。
+- **嵌套 figure 的 caption 被覆盖**：`find("figcaption")` 取首个后代，panel 图注覆盖外层 Figure 11 图注并丢失编号；改为只在直接子节点中取。
+- **扁平形状脚注正文丢失**：只认 `span.ltx_note_content`，`ltx_note_outer`/无内层 span 的脚注只剩上标；增加外层与整节点回退。
+- **列表项内 `<dl>` 裸 HTML**：`<li>` 内的描述列表此前走 inline 路径；`dl/table/figure` 改走块级构建。
+- **多行公式组被合并**：align/gather 的每个 `<tr>` 合成一个 `$$`，只保留首个编号（2410.02506）；按行拆成多个 `EquationIR`。
+- **数学 glue 未清理**：HTML 侧未剥离 `\vskip/\hskip/\mskip`，KaTeX 报未定义控制序列；`_normalize_math_latex` 统一剥离。
+- **HTML 注释当正文**：`NavigableString` 分支未排除 `Comment`；已跳过。
+- **未识别块标签兜底**：`details/summary/aside/form/fieldset/...` 与孤立 `<li>` 不再泄漏裸 HTML，而是按内容降级为块/段落。
+
+**IR / Emitters**
+
+- `--remove-inline-citations` 对数字引用无效（`flush_run` 绕过开关）；现在合并引用组也一并移除。
+- 代码 span 内的 `$$` 被插入换行（`` `echo $$HOME` `` 被拆行）；显示公式换行只在代码 span 之外处理。
+- caption-only 空表整块被丢弃（Pandoc 可产出 0 行表）；保留题注。
+- `--sections` include 命中父节时丢弃全部未命中子节；命中父节现在保留整棵子树。
+- `NumberingPass` 未遍历 `doc.footnotes`，脚注内图表无编号、锚点/链接不重定向；五个遍历点全部纳入。
+- JSON 导出漏 `footnotes`、`SectionIR.unnumbered/number_prefix`；内容指纹与 graph 也漏 front matter/abstract/脚注；全部补齐，graph 不再产生重复 `sec_unknown`。
+- `paper.yml --migrate` 用 `{arxiv_id,title}` 重建，真实 `venue/type/doi` 被 arXiv 默认值覆盖；迁移改为直接写迁移后的现有文档。
+- `--naming-scheme` 只影响文件名，目录名仍按 settings 默认方案；`naming_scheme` 现由调用方显式传入 `create_paper_output_dir`。
+- 引用锚点：`include_anchors=false` 时不再产出悬空 `[vicuna](#vicuna)`；拆分 References 时主文件链接改写为 `References.md#ref-N`。
+- persist 在 PDF 下载期间吞掉 `CancelledError`，被取消的转换仍按成功收口；现在向上传播。
+- 无 HTML 改走 LaTeX 成功时未记 `parser_override`，manifest 误报 `parser: html`；已修正。
+- manifest 只有 `status: ok`：结构体检告警现在写入 `warnings` 并给出 `degraded` 布尔值。
+- `--output "  "` 不再创建双空格目录；纯标点/emoji 标题回退占位名；目录冲突兜底路径会创建 marker。
+- 本地输入不存在时抛 `UserInputError`（exit 2），与其它输入错误一致，不再落到 exit 1。
+- `config show --format json` 被 Rich 折行破坏、`Logs:` 行混入 stdout；JSON 走纯 echo，日志提示改 stderr。
+- 用户 YAML 的 `app.environment` 现在真正选择 profile；`ARXIV2MD_BETA_CONFIG_PATH` 不再被当作未知配置键告警。
+- PDF 下载校验 `%PDF-` 魔数（200 的 HTML 错误页不再落成 `paper.pdf`，缓存中的坏文件会失效重下）；`application/xhtml+xml` 不再当作可重试的内容类型错误。
+
+**Web 旁路**
+
+- ≥11 张表格时占位符前缀互撞，后面的表格顶替前面的内容；改为逆序还原。
+- `_absolutize_page_images` 覆盖全部 `img.attrs` 丢掉 width/height，非 Wikimedia 配图被静默丢弃；保留尺寸属性。
+- 文章图片下载补上速率/并发槽、Chrome UA、原子写与 `StorageError` 映射；`index.md` 改原子写，避免残稿被幂等检查当完成。
+- `names_match` 仅按姓氏判定同一人，同姓作者拿到同一份 OpenAlex 单位/ORCID；现要求 given name 兼容（首字母/前缀），并补同姓双作者用例。
+
+### Added（结构防线：让同类问题无法静默复发）
+
+- `tests/ir/test_visitor.py` 改为**字段级**反射对账：遍历 pydantic 模型的可递归字段，要求与 `_CHILD_SPECS` 精确对应（旧测试只查类型，新增字段漏登记仍会通过）。
+- 新增 `tests/test_architecture_deps.py`：解析真实 import 图，断言包间无环、低层不倒置依赖高层。
+- 产物体检新增 `raw_html_block` 签名：`<dl>/<div>/<svg>/...` 泄漏进 Markdown 即告警（有意保留的 grid `<table>/<img>` 豁免），`tests/test_markdown_structure.py` 覆盖正负例。
+- 新增 builder 回归：块级图片、嵌套 figure 图注、扁平脚注、列表内描述列表、常见未识别块标签、公式组、数学 glue、Pandoc 宏清洗、注释 bibitem。
+- `HtmlCompletenessIssue` 从 `sources/html/completeness.py` 移到 `contracts.py`，消除 `contracts ⇄ sources` 的类型级环。
+
+### Changed（文档与产物契约）
+
+- `paper.manifest.json` 新增 `degraded` / `warnings`；README 修正 sidecar 与 PDF 的真实命名，以及 manifest 状态集合。
+- 文档修正：`docs/OPERATIONS.md` 仓库路径（3 处过期路径照抄会失败）、`docs/architecture.md` 删除已不存在的 `PlainTextEmitter`、修正 `ir/resolvers.py` 路径、补「产物健康检查」一节与实测包间依赖图。
+- `CONVENTIONS.md` 固化三条不变式：IR 遍历单一来源与字段对账、命名方案显式传递、包间依赖可执行守卫。
+- golden 快照随 `paper.document.json` 新增 `footnotes` / `unnumbered` / `number_prefix` 有意再生。
+
 ### Fixed（4 篇论文实测：摘要丢失、SVG 不落图、描述列表裸 HTML）
 
 - **SVG 重指向覆盖整篇文档**：`ingestion/finalize/finalize.py` 的 `_repoint_svg_srcs` 原来只遍历 `doc.sections` 的 `FigureIR`，题头/摘要中的 SVG 栅格化后 Markdown 仍指向不存在的 `.svg`（2611.22299v1 触发 `missing_image` 告警）。改为全树 visitor 扫描，与资产位置无关。

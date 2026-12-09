@@ -39,6 +39,13 @@ from arxiv2md_beta.utils.logging_config import get_logger
 logger = get_logger()
 
 
+def _reference_sidecar_filename(output_filename: str, naming_scheme: str) -> str:
+    """Filename of the split References sidecar (single source for writer+links)."""
+    if naming_scheme in FIXED_INTERNAL_SCHEMES:
+        return "References.md"
+    return f"{Path(output_filename).stem}-References.md"
+
+
 async def write_split_markdown_sidecars(
     paper_output_dir: Path,
     output_filename: str,
@@ -120,6 +127,7 @@ def resolve_paper_output_dir(
     *,
     source: str,
     short: str | None,
+    naming_scheme: str | None = None,
 ) -> Path:
     """Normalize ``paper_output_dir`` from metadata or create under ``base_output_dir``."""
     if metadata.paper_output_dir is None:
@@ -129,6 +137,7 @@ def resolve_paper_output_dir(
             metadata.title,
             source=source,
             short=short,
+            naming_scheme=naming_scheme,
         )
     return metadata.paper_output_dir
 
@@ -302,6 +311,7 @@ async def persist_ingestion_output(
         base_output_dir,
         source=params.source,
         short=params.short,
+        naming_scheme=params.naming_scheme,
     )
     logger.info(f"Output directory: {paper_output_dir}")
 
@@ -361,6 +371,11 @@ async def persist_ingestion_output(
 
     # Citation links are kept as #ref-N format (no file prefix)
     # If References are split, links will point to anchors in the separate file
+    if result.content_references and result.content_references.strip():
+        # ...so rewrite them to the sidecar. Leaving bare "#ref-N" made every
+        # citation dead whenever include_anchors was on and references split.
+        ref_name = _reference_sidecar_filename(output_filename, naming_scheme)
+        output_text = output_text.replace("](#ref-", f"]({ref_name}#ref-")
 
     # PDF download is independent of the markdown writes — run concurrently
     # and re-raise-safely below before the summary.
@@ -386,9 +401,21 @@ async def persist_ingestion_output(
             except asyncio.CancelledError:
                 # Flow cancelled while the download was in flight: reap the
                 # task without letting CancelledError shadow the original
-                # exception from the write path above.
+                # exception from the write path above. But if *this* task is
+                # the one being cancelled, propagate — swallowing it here let
+                # a cancelled conversion finish as a success.
                 pdf_task.cancel()
                 pdf_downloaded = False
+                current = asyncio.current_task()
+                # Task.cancelling() is 3.11+; getattr keeps this importable on
+                # older runtimes without a spurious type error.
+                if current is not None and getattr(current, "cancelling", lambda: 0)():
+                    raise
+        # Cancellation may have been requested during the markdown write rather
+        # than the PDF await; do not finish a cancelled conversion as success.
+        current = asyncio.current_task()
+        if current is not None and getattr(current, "cancelling", lambda: 0)():
+            raise asyncio.CancelledError
 
     # Self-describing artifact: id/title/size/timing for downstream consistency
     # checks (batch manifests aggregate these).
@@ -410,6 +437,7 @@ async def persist_ingestion_output(
         duration_seconds=(result.performance or {}).get("total_seconds"),
         status=manifest_status,
         token_count=token_count,
+        warnings=result.warnings,
     )
     write_paper_manifest(paper_output_dir, manifest)
 

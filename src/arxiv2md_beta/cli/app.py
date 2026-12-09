@@ -163,9 +163,11 @@ def global_callback(
         subcommand=ctx.invoked_subcommand,
     )
     if log_path:
-        typer.echo(f"Logs: {log_path}")
+        # stderr: stdout belongs to command payloads (--json), and a "Logs:"
+        # line made every machine-readable output unparsable.
+        typer.echo(f"Logs: {log_path}", err=True)
     else:
-        typer.echo("File logging disabled; logs are printed to the console.")
+        typer.echo("File logging disabled; logs are printed to the console.", err=True)
 
 
 @app.command("convert")

@@ -102,9 +102,7 @@ def parse_local_archive(input_text: str) -> LocalArchiveQuery:
     Raises:
     ------
     UserInputError
-        If the path is not a valid archive file
-    FileNotFoundError
-        If the archive file does not exist
+        If the path does not exist or is not a valid archive file
     """
     raw = input_text.strip()
     if not raw:
@@ -113,7 +111,7 @@ def parse_local_archive(input_text: str) -> LocalArchiveQuery:
     archive_path = Path(raw).expanduser().resolve()
 
     if not archive_path.exists():
-        raise FileNotFoundError(f"Archive file not found: {archive_path}")
+        raise UserInputError(f"Archive file not found: {archive_path}")
 
     if not archive_path.is_file():
         raise UserInputError(f"Path is not a file: {archive_path}")
@@ -186,9 +184,7 @@ def parse_local_html(input_text: str) -> LocalHtmlQuery:
     Raises:
     ------
     UserInputError
-        If the path is not a valid HTML file
-    FileNotFoundError
-        If the HTML file does not exist
+        If the path does not exist or is not a valid HTML file
     """
     raw = input_text.strip()
     if not raw:
@@ -197,7 +193,7 @@ def parse_local_html(input_text: str) -> LocalHtmlQuery:
     html_path = Path(raw).expanduser().resolve()
 
     if not html_path.exists():
-        raise FileNotFoundError(f"HTML file not found: {html_path}")
+        raise UserInputError(f"HTML file not found: {html_path}")
 
     if not html_path.is_file():
         raise UserInputError(f"Path is not a file: {html_path}")

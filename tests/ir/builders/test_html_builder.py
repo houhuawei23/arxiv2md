@@ -1281,3 +1281,117 @@ class TestTopLevelPictureSvg:
         assert figs[0].images[0].src == "imgs/svg-figure-1.svg"
         svgs = [a for a in doc.assets if isinstance(a, SvgAsset)]
         assert len(svgs) == 1 and svgs[0].path == "imgs/svg-figure-1.svg"
+
+
+class TestSingularContentBranches:
+    """Regression: shapes that used to fall into RawBlockIR or lose text."""
+
+    def test_block_level_img_is_a_figure_not_raw_html(self, builder):
+        html = """
+        <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+        <div class='ltx_para'><img src='fig.png' alt='diagram'></div>
+        </section></article>"""
+        doc = builder.build(html, arxiv_id="test")
+        from arxiv2md_beta.ir import RawBlockIR
+
+        blocks = doc.sections[0].blocks
+        assert not any(isinstance(b, RawBlockIR) for b in blocks)
+        assert any(getattr(il, "type", "") == "image_ref" for b in blocks for il in getattr(b, "inlines", []))
+
+    def test_outer_figure_caption_wins_over_nested_panel(self, builder):
+        html = """
+        <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+        <figure class='ltx_figure' id='S1.F11'>
+          <img src='a.png' alt='outer' />
+          <figcaption>Figure 11: Human review interfaces</figcaption>
+          <figure class='ltx_figure' id='S1.F11.sf1'>
+            <img src='p1.png' alt='panel' />
+            <figcaption>(a) Audio-role annotation.</figcaption>
+          </figure>
+        </figure>
+        </section></article>"""
+        doc = builder.build(html, arxiv_id="test")
+        figures = [b for b in doc.sections[0].blocks if getattr(b, "type", "") == "figure"]
+        assert figures
+        outer = figures[0]
+        from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+        caption = MarkdownEmitter()._emit_inlines(outer.caption)
+        assert "Human review interfaces" in caption
+        assert "Audio-role" not in caption
+
+    def test_flat_footnote_keeps_body(self, builder):
+        html = """
+        <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+        <p>Claim<span class='ltx_note ltx_role_footnote'><sup class='ltx_note_mark'>1</sup>
+        <span class='ltx_note_outer'>flat note body</span></span>.</p>
+        </section></article>"""
+        doc = builder.build(html, arxiv_id="test")
+        from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+        out = MarkdownEmitter().emit(doc)
+        assert "flat note body" in out
+        assert "Footnote" in out
+
+    def test_description_list_inside_list_item_has_no_raw_html(self, builder):
+        html = """
+        <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+        <ul><li><dl><dt>Term</dt><dd>Definition body</dd></dl></li></ul>
+        </section></article>"""
+        from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+        doc = builder.build(html, arxiv_id="test")
+        out = MarkdownEmitter().emit(doc)
+        assert "<dt" not in out and "<dd" not in out
+        assert "Definition body" in out
+
+
+def test_common_block_tags_do_not_leak_raw_html(builder):
+    """Unknown block containers must degrade to text, never to raw tags."""
+    from arxiv2md_beta.ir import RawBlockIR
+    from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+    html = """
+    <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+      <details><summary>More</summary>Hidden detail text.</details>
+      <aside>Aside text.</aside>
+      <li>Orphan item text.</li>
+    </section></article>"""
+    doc = builder.build(html, arxiv_id="test")
+    assert not any(isinstance(b, RawBlockIR) for sec in doc.sections for b in sec.blocks)
+    out = MarkdownEmitter().emit(doc)
+    assert "<details" not in out and "<li" not in out and "<aside" not in out
+    for text in ("Hidden detail text.", "Aside text.", "Orphan item text."):
+        assert text in out
+
+
+def test_equation_group_emits_one_equation_per_row(builder):
+    html = """
+    <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+    <div class='ltx_equation ltx_eqn_align ltx_equationgroup'>
+      <table>
+        <tr><td><math><annotation encoding='application/x-tex'>a = 1</annotation></math>
+            <span class='ltx_tag ltx_tag_equation'>(9)</span></td></tr>
+        <tr><td><math><annotation encoding='application/x-tex'>b = 2</annotation></math>
+            <span class='ltx_tag ltx_tag_equation'>(10)</span></td></tr>
+      </table>
+    </div>
+    </section></article>"""
+    doc = builder.build(html, arxiv_id="test")
+    equations = [b for b in doc.sections[0].blocks if getattr(b, "type", "") == "equation"]
+    assert [e.equation_number for e in equations] == ["(9)", "(10)"]
+    assert equations[0].latex == "a = 1"
+    assert equations[1].latex == "b = 2"
+
+
+def test_math_glue_primitives_stripped(builder):
+    html = """
+    <article class='ltx_document'><section class='ltx_section' id='S1'><h2>One</h2>
+    <div class='ltx_equation ltx_eqn_table'>
+      <math><annotation encoding='application/x-tex'>x \\vskip-1.9pt y</annotation></math>
+      <span class='ltx_tag ltx_tag_equation'>(1)</span>
+    </div>
+    </section></article>"""
+    doc = builder.build(html, arxiv_id="test")
+    equation = next(b for b in doc.sections[0].blocks if getattr(b, "type", "") == "equation")
+    assert "vskip" not in equation.latex

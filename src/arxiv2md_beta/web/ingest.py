@@ -29,10 +29,11 @@ from urllib.parse import parse_qs, urljoin, urlparse
 import yaml
 from bs4 import BeautifulSoup, Tag
 
-from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError
+from arxiv2md_beta.exceptions import IngestionError, NetworkError, NonRetryableNetworkError, StorageError
 from arxiv2md_beta.network.http import acquire_rate_slot, get_http_client, http_request_slot
 from arxiv2md_beta.output.layout import _claim_paper_output_dir
 from arxiv2md_beta.params import ConvertParams
+from arxiv2md_beta.utils.atomic_io import atomic_write_bytes_sync, atomic_write_text_sync
 from arxiv2md_beta.utils.logging_config import get_logger
 from arxiv2md_beta.web.constants import CHROME_USER_AGENT
 from arxiv2md_beta.web.urls import (
@@ -413,13 +414,21 @@ def _page_meta(soup: BeautifulSoup) -> dict:
 
 
 def _absolutize_page_images(root, base_url: str) -> None:
-    """Reduce every img to absolute src (+alt) so extraction/localization see them."""
+    """Reduce every img to absolute src (+alt/size) so extraction sees them.
+
+    ``width``/``height`` must survive: ``_dropped_content_images`` uses them
+    to recognise a real figure on sites without Wikimedia/thumb URL markers.
+    Replacing ``img.attrs`` with just ``src`` used to erase the only size
+    signal, so a dropped 800x600 figure was never detected (no fallback, no
+    warning — the article silently lost its images).
+    """
     for img in root.find_all("img"):
         src = img.get("src") or img.get("data-src") or ""
         attrs = {"src": _absolutize(src, base_url)}
-        alt = img.get("alt")
-        if alt:
-            attrs["alt"] = alt
+        for key in ("alt", "width", "height"):
+            value = img.get(key)
+            if value:
+                attrs[key] = value
         img.attrs = attrs
 
 
@@ -512,8 +521,10 @@ async def _localize_images(markdown: str, images_dir: Path, *, base_url: str) ->
 
     async def grab(u: str) -> tuple[str, bytes | None, str]:
         async with sem:
+            await acquire_rate_slot()
             try:
-                resp = await client.get(u)
+                async with http_request_slot():
+                    resp = await client.get(u, headers={"User-Agent": _CHROME_UA})
                 resp.raise_for_status()
                 return u, resp.content, _guess_ext(u, resp)
             except Exception as exc:
@@ -525,7 +536,10 @@ async def _localize_images(markdown: str, images_dir: Path, *, base_url: str) ->
         if not data:
             continue
         name = f"img_{hashlib.md5(u.encode()).hexdigest()[:8]}.{ext}"
-        await asyncio.to_thread((images_dir / name).write_bytes, data)
+        try:
+            await asyncio.to_thread(atomic_write_bytes_sync, images_dir / name, data)
+        except OSError as exc:
+            raise StorageError(f"Cannot write image {images_dir / name}: {exc}") from exc
         markdown = markdown.replace(f"]({u})", f"](images/{name})")
         markdown = markdown.replace(f'src="{u}"', f'src="images/{name}"')
     return markdown
@@ -570,9 +584,11 @@ def _write_output(article_dir: Path, article: WebArticle) -> None:
         meta["date"] = article.date
     meta["source"] = article.source_url
     fm_lines = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=10**9).splitlines()
-    (article_dir / "index.md").write_text(
+    # Atomic write: the idempotency check treats any non-empty *.md as a
+    # finished article, so a crash mid-write must not leave a torn index.md.
+    atomic_write_text_sync(
+        article_dir / "index.md",
         "\n".join(["---", *fm_lines, "---", ""]) + article.markdown,
-        encoding="utf-8",
     )
     for w in article.warnings:
         logger.warning(f"[web] {w}")
@@ -609,8 +625,11 @@ def _soup_to_markdown(root) -> str:
     md = MarkdownConverter(
         heading_style="ATX", strip=["span"], code_language_callback=code_language_callback
     ).convert_soup(root)
-    for i, raw_table in enumerate(tables):
-        md = md.replace(f"RAW-TABLE-PLACEHOLDER-{i}", raw_table)
+    # Restore high indices first: "-1" is a prefix of "-10", so ascending
+    # replacement lets table 2 overwrite table 11 (same class of bug as the
+    # Zhihu math placeholders; ten tables is the threshold that hides it).
+    for i in range(len(tables) - 1, -1, -1):
+        md = md.replace(f"RAW-TABLE-PLACEHOLDER-{i}", tables[i])
     return re.sub(r"\n{3,}", "\n\n", md).strip() + "\n"
 
 

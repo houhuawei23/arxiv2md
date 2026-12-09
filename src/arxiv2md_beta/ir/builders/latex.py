@@ -57,6 +57,7 @@ from arxiv2md_beta.ir.inlines import (
     inlines_to_plain_text,
 )
 from arxiv2md_beta.ir.resolvers import ImageResolver
+from arxiv2md_beta.utils.text import macro_brace_group
 
 
 def _pandoc_attrs_id(attrs: list[Any]) -> str:
@@ -129,6 +130,16 @@ _LABEL_IN_MATH_RE = re.compile(r"\\label\{[^}]*\}")
 # lossless. A bare trailing length/control-sequence (``\baselineskip``) is fine:
 # Pandoc ignores unknown control sequences.
 _GLUE_STRIP_RE = re.compile(r"\\(?:v|h|m)skip(?:\s*\{[^{}]*\})?")
+
+# Style/template macros whose definition bodies contain TeX parameter
+# placeholders (``#1``). Pandoc's LaTeX reader rejects ``#1`` outside a macro
+# body it recognises, aborting the entire document ("unexpected #1",
+# observed on 24/181 cached TeX sources). The definitions are presentation
+# sugar only; dropping them lets Pandoc parse the article body.
+_HOSTILE_MACRO_DEF_RE = re.compile(
+    r"\\(?:newtcolorbox|renewtcolorbox|NewTColorBox|newtcbox|algrenewcommand|algnewcommand)\b"
+)
+_DEF_WITH_PARAMS_RE = re.compile(r"\\def\s*(\\[A-Za-z@]+)")
 
 
 def _clamp_heading_level(raw_level: int) -> int:
@@ -306,6 +317,70 @@ def _strip_glue_primitives(tex: str) -> str:
     return "".join(out)
 
 
+def _drop_hostile_macro_definitions(tex: str) -> str:
+    """Remove style-macro definitions Pandoc cannot parse (``#1`` bodies)."""
+    ignored = _build_ignored_mask(tex)
+    out: list[str] = []
+    pos = 0
+    for m in _HOSTILE_MACRO_DEF_RE.finditer(tex):
+        if ignored[m.start()]:
+            continue
+        j = m.end()
+        end = j
+        while True:
+            k = j
+            while k < len(tex) and tex[k] in " \t\r\n":
+                k += 1
+            if k < len(tex) and tex[k] == "{":
+                group = macro_brace_group(tex, k)
+                if group is None:
+                    break
+                end = j = group[1] + 1
+            elif k < len(tex) and tex[k] == "[":
+                close = tex.find("]", k)
+                if close < 0:
+                    break
+                end = j = close + 1
+            else:
+                break
+        if end > m.end():
+            out.append(tex[pos : m.start()])
+            pos = end
+    out.append(tex[pos:])
+    return "".join(out)
+
+
+def _rewrite_delimited_defs(tex: str) -> str:
+    r"""Rewrite ``\def\name#1#2\relax{body}`` as ``\newcommand{\name}[2]{body}``.
+
+    Pandoc supports ``\newcommand`` but aborts on delimited ``\def``
+    parameters. The body (with its ``#N`` placeholders) is preserved.
+    """
+    ignored = _build_ignored_mask(tex)
+    out: list[str] = []
+    pos = 0
+    for m in _DEF_WITH_PARAMS_RE.finditer(tex):
+        if ignored[m.start()]:
+            continue
+        brace = tex.find("{", m.end())
+        if brace < 0:
+            continue
+        params = tex[m.end() : brace]
+        count = len(re.findall(r"#[1-9]", params))
+        if count == 0:
+            continue
+        group = macro_brace_group(tex, brace)
+        if group is None:
+            continue
+        _open, close = group
+        body = tex[brace : close + 1]
+        out.append(tex[pos : m.start()])
+        out.append(f"\\newcommand{{{m.group(1)}}}[{count}]{body}")
+        pos = close + 1
+    out.append(tex[pos:])
+    return "".join(out)
+
+
 def _sanitize_tex_for_pandoc(tex_content: str) -> str:
     r"""Normalize LaTeX that Pandoc's reader rejects but LaTeX accepts.
 
@@ -319,6 +394,8 @@ def _sanitize_tex_for_pandoc(tex_content: str) -> str:
       ``_strip_glue_primitives``).
     * Statically-false conditionals ``\if0``/``\iffalse`` (see
       ``_strip_false_conditionals``).
+    * Style-macro definitions with ``#N`` bodies (``\newtcolorbox`` &
+      friends) and delimited ``\def`` parameters — both abort the parse.
 
     Parameters
     ----------
@@ -331,6 +408,8 @@ def _sanitize_tex_for_pandoc(tex_content: str) -> str:
         Sanitized content (same text unless a fix-up applied).
     """
     tex = _SPLIT_DEF_NAME_RE.sub(r"\1 ", tex_content)
+    tex = _drop_hostile_macro_definitions(tex)
+    tex = _rewrite_delimited_defs(tex)
     tex = _strip_glue_primitives(tex)
     tex = _strip_false_conditionals(tex)
     return tex
@@ -752,11 +831,19 @@ class LaTeXBuilder(IRBuilder):
         *N*-th ``\\bibitem`` in the source is reference [*N*].
         """
         pattern = re.compile(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}")
+        # Commented-out \bibitem entries used to take a number, shifting every
+        # later citation (a commented "dead" entry made \cite{b} render [3]
+        # with only two references). Reuse the verbatim/comment mask.
+        ignored = _build_ignored_mask(tex_content)
         mapping: dict[str, int] = {}
-        for idx, m in enumerate(pattern.finditer(tex_content), start=1):
+        n = 0
+        for m in pattern.finditer(tex_content):
+            if ignored[m.start()]:
+                continue
+            n += 1
             key = m.group(1)
             if key not in mapping:
-                mapping[key] = idx
+                mapping[key] = n
         return mapping
 
     @staticmethod
@@ -777,12 +864,7 @@ class LaTeXBuilder(IRBuilder):
     @staticmethod
     def _is_raw_cite_command(content: str) -> bool:
         """Return True if *content* is a raw LaTeX cite-like command."""
-        return bool(
-            re.match(
-                r"\\(cite|citet|citep|citetext|citealp|citealt|citep\*|citenum|citeyear|citeauthor|nocite)\*?\{",
-                content.strip(),
-            )
-        )
+        return bool(re.match(r"\\(?:nocite|cite[a-zA-Z]*)\*?\{", content.strip()))
 
     def _blocks_from_pandoc(self, blocks: list[dict]) -> list[BlockUnion]:
         """Convert a list of Pandoc block dicts to IR blocks."""
@@ -909,6 +991,26 @@ class LaTeXBuilder(IRBuilder):
                 ordered=False,
                 items=items_structure,
             )
+        elif t == "DefinitionList":
+            # Pandoc \begin{description}: list of [term_inlines, [def_blocks]].
+            # Unhandled, it fell through to the RawBlock marker and the whole
+            # description list content vanished from the output (arXiv
+            # 2602.14778 and 7/181 cached TeX sources).
+            entries = c if isinstance(c, list) else []
+            def_items: list[list[BlockUnion]] = []
+            for entry in entries:
+                if not isinstance(entry, list) or len(entry) < 2:
+                    continue
+                term = self._inlines_from_pandoc(entry[0] if isinstance(entry[0], list) else [])
+                defs = entry[1] if isinstance(entry[1], list) else []
+                def_item_blocks: list[BlockUnion] = []
+                if term:
+                    def_item_blocks.append(ParagraphIR(inlines=[EmphasisIR(style="bold", inlines=term)]))
+                for definition in defs:
+                    def_item_blocks.extend(self._blocks_from_pandoc(definition if isinstance(definition, list) else []))
+                if def_item_blocks:
+                    def_items.append(def_item_blocks)
+            return ListIR(items=def_items) if def_items else None
         elif t == "Table":
             return self._build_table_from_pandoc(c)
         elif t == "Figure":

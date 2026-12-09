@@ -212,3 +212,20 @@ async def test_finalize_convert_output_surfaces_structure_warnings(tmp_path: Pat
     assert out.is_dir()
     assert list(out.glob("*.md"))
     assert any("mineru" in warning for warning in result.warnings)
+
+
+def test_raw_html_block_detected() -> None:
+    markdown = "Text before.\n\n<dl class='ltx_description'><dt>T</dt><dd>D</dd></dl>\n"
+    kinds = _kinds(markdown)
+    assert "raw_html_block" in kinds
+
+
+def test_intentional_grid_html_is_not_raw_leak() -> None:
+    """The multi-image grid emits <table>/<img> HTML on purpose."""
+    markdown = '<table><tr><td><img src="images/a.png" width="100%" /></td></tr></table>'
+    assert "raw_html_block" not in _kinds(markdown)
+
+
+def test_clean_markdown_with_math_sup_is_not_raw_leak() -> None:
+    markdown = "A claim$^{2}$ and $x^2$.\n"
+    assert "raw_html_block" not in _kinds(markdown)

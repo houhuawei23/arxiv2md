@@ -146,3 +146,29 @@ def test_migrate_cli_flow_upgrades_v1_in_place(tmp_path: Path) -> None:
     assert "vaswani2017" in bib_sidecar_path(target).read_text(encoding="utf-8")
     # original preserved in the .bak rotation
     assert "arxiv:1706.03762" in target.with_suffix(".yml.bak").read_text(encoding="utf-8")
+
+
+def test_migrate_command_preserves_real_publication_fields(tmp_path: Path) -> None:
+    """--migrate must not replace a conference record with arXiv defaults."""
+    from arxiv2md_beta.cli.runner.paper_yml import _run_paper_yml_migrate
+
+    path = tmp_path / "paper.yml"
+    data = copy.deepcopy(V1_FIXTURE)
+    data["paper"]["publication"] = {
+        "type": "conference",
+        "venue": "NeurIPS",
+        "date_published": "2017-12-04",
+        "year": 2017,
+        "doi": "10.1109/REAL.2017.1",
+    }
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    _run_paper_yml_migrate(path)
+
+    loaded = load_paper_yml(path)
+    pub = loaded["paper"]["publication"]
+    assert pub["venue"] == "NeurIPS"
+    assert pub["type"] == "conference"
+    assert pub["doi"] == "10.1109/REAL.2017.1"
+    assert loaded["paper"]["schema"] == PAPER_YML_SCHEMA_VERSION
+    assert bib_sidecar_path(path).is_file()  # v1 bibtex still migrated out

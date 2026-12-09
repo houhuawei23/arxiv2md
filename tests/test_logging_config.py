@@ -127,3 +127,11 @@ def test_retention_disabled_keeps_everything(tmp_path: Path) -> None:
     ancient.mkdir(parents=True)
     _cleanup_old_day_dirs(logs_dir, retention_days=0, now=datetime.now())
     assert ancient.exists()
+
+
+def test_redact_sensitive_query_masks_credentials() -> None:
+    from arxiv2md_beta.utils.logging_config import redact_sensitive_query
+
+    out = redact_sensitive_query("convert 'https://x.com/a?token=SECRET&p=2&key=K'")
+    assert "SECRET" not in out and "key=K" not in out
+    assert "p=2" in out

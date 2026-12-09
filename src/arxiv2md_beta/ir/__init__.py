@@ -55,7 +55,7 @@ from arxiv2md_beta.ir.core import (  # noqa: F401
     InlineIR,
     IRNode,
 )
-from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, PaperMetadata, SectionIR  # noqa: F401
+from arxiv2md_beta.ir.document import AuthorIR, DocumentIR, FootnoteIR, PaperMetadata, SectionIR  # noqa: F401
 from arxiv2md_beta.ir.emitters import (  # noqa: F401
     IREmitter,
     JsonEmitter,

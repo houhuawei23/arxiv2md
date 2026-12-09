@@ -417,6 +417,64 @@ def test_extract_falls_back_when_content_images_dropped(monkeypatch: pytest.Monk
     assert "![fig](https://upload.wikimedia.org/w/200px-fig.png)" in article.markdown
 
 
+def test_extract_falls_back_on_size_only_content_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A non-Wikimedia figure is recognised by its width alone.
+
+    ``_absolutize_page_images`` used to replace every ``img.attrs`` with just
+    ``src``, erasing the width/height the dropped-image heuristic relies on;
+    the article then silently lost the figure with no fallback and no warning.
+    """
+    import arxiv2md_beta.web.ingest as web
+
+    html = """
+    <html><head><title>T</title></head><body>
+    <h1>T</h1>
+    <figure><img src="https://blog.example.com/plots/fig1.png" width="800" height="600" alt="fig1"></figure>
+    <p>Body text about RSI.</p>
+    </body></html>
+    """
+    monkeypatch.setattr(web, "_trafilatura_extract", lambda html, url: ("Body text about RSI.", {}))
+    article = _extract_article(html, parse_web_input("https://example.com/post"))
+    assert any("content images dropped" in w for w in article.warnings)
+    assert "![fig1](https://blog.example.com/plots/fig1.png)" in article.markdown
+
+
+def test_absolutize_page_images_keeps_size_attrs() -> None:
+    from bs4 import BeautifulSoup as Soup
+
+    from arxiv2md_beta.web.ingest import _absolutize_page_images
+
+    root = Soup('<body><img src="/a.png" width="800" height="600" alt="a"></body>', "lxml").body
+    assert root is not None
+    _absolutize_page_images(root, "https://example.com/post")
+    img = root.find("img")
+    assert img is not None
+    assert img["src"] == "https://example.com/a.png"
+    assert img["width"] == "800"
+    assert img["height"] == "600"
+    assert img["alt"] == "a"
+
+
+def test_soup_to_markdown_many_tables_do_not_collide() -> None:
+    """Restoring placeholders in ascending order lets table 2 overwrite table 11.
+
+    ``RAW-TABLE-PLACEHOLDER-1`` is a prefix of ``...-10``; with 11+ tables the
+    later table's markdown replaced the earlier table's restored HTML. Ten
+    tables is exactly the count that hides the bug.
+    """
+    from bs4 import BeautifulSoup as Soup
+
+    from arxiv2md_beta.web.ingest import _soup_to_markdown
+
+    rows = "".join(f"<table><tr><td>cell{i}</td></tr></table>" for i in range(11))
+    root = Soup(f"<body><p>intro</p>{rows}<p>outro</p></body>", "lxml").body
+    assert root is not None
+    out = _soup_to_markdown(root)
+    for i in range(11):
+        assert re.search(rf"cell{i}(?!\d)", out), f"table {i} lost"
+    assert "outro" in out
+
+
 def test_content_image_heuristic() -> None:
     from arxiv2md_beta.web.ingest import _is_content_image
 
@@ -538,3 +596,7 @@ def monkeypatch_client(fake: FakeClient) -> None:
     import arxiv2md_beta.web.ingest as web
 
     web.get_http_client = lambda: fake  # type: ignore[assignment]
+
+
+def test_identity_drops_credential_query_params() -> None:
+    assert identity_for_web_url("https://example.com/a?token=SECRET&p=2&key=K") == "https://example.com/a?p=2"

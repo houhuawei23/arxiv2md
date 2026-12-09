@@ -113,3 +113,39 @@ async def test_pdf_download_survives_garbage_content_length(monkeypatch: pytest.
     result = await fetch_mod.fetch_arxiv_pdf("2501.12345v1", out, version="v1", use_cache=False)
     assert result == out
     assert out.read_bytes().startswith(b"%PDF")
+
+
+@respx.mock
+async def test_xhtml_content_type_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """application/xhtml+xml is a valid arXiv serving form, not a retry case."""
+    from arxiv2md_beta.network.download import fetch_text_with_retries
+
+    _no_sleep(monkeypatch)
+    respx.get("https://arxiv.org/abs/2501.12345").mock(
+        return_value=Response(200, text="<html>x</html>", headers={"content-type": "application/xhtml+xml"})
+    )
+    text = await fetch_text_with_retries(
+        "https://arxiv.org/abs/2501.12345",
+        label="test",
+        not_found_error=lambda: __import__(
+            "arxiv2md_beta.exceptions", fromlist=["NonRetryableNetworkError"]
+        ).NonRetryableNetworkError("404"),
+    )
+    assert text == "<html>x</html>"
+
+
+@respx.mock
+async def test_pdf_download_rejects_html_error_page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A 200 HTML error page must never land as paper.pdf."""
+    from arxiv2md_beta.exceptions import NonRetryableNetworkError
+
+    _no_sleep(monkeypatch)
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(fetch_mod, "cache_dir_for", lambda arxiv_id, version: cache_dir)
+    respx.get("https://arxiv.org/pdf/2501.12345.pdf").mock(
+        return_value=Response(200, text="<html>not a pdf</html>", headers={"content-type": "text/html"})
+    )
+    out = tmp_path / "out" / "paper.pdf"
+    with pytest.raises(NonRetryableNetworkError):
+        await fetch_mod.fetch_arxiv_pdf("2501.12345v1", out, version="v1", use_cache=False)
+    assert not out.exists()

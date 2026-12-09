@@ -31,6 +31,7 @@ from urllib.parse import unquote
 
 from bs4 import BeautifulSoup
 
+from arxiv2md_beta.contracts import HtmlCompletenessIssue
 from arxiv2md_beta.utils.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -66,27 +67,6 @@ _GENERIC_MACROS = frozenset(
 
 _RAW_TEX_RE = re.compile(r"\\([A-Za-z@]{2,})")
 _SKIP_TAGS = frozenset({"script", "style", "code", "pre", "math", "svg", "textarea"})
-
-
-@dataclass(frozen=True)
-class HtmlCompletenessIssue:
-    """Structured finding from :func:`detect_html_completeness`.
-
-    Attributes:
-        signals: Machine-readable signal tags (``raw_tex_macro_dump:...``,
-            ``many_raw_tex_commands``, ``very_few_sections:N``).
-        section_count: Number of top-level sections the parser found.
-        last_section: Title of the last parsed section (diagnostic).
-        macro_sample: First visible text chunk containing a raw TeX command.
-        confidence: ``"high"`` when an unmistakable macro leak was seen,
-            ``"medium"`` when only a cluster of generic commands was seen.
-    """
-
-    signals: tuple[str, ...]
-    section_count: int
-    last_section: str | None
-    macro_sample: str | None
-    confidence: str  # "high" | "medium"
 
 
 def _visible_text_chunks(soup: BeautifulSoup) -> list[str]:
@@ -252,6 +232,14 @@ _BROKEN_MATH_RE = re.compile(r"\$\\?<br\s*/?>\s*\$")
 # first ``#`` of a legitimate ``### Sub`` line and flag every heading (audit:
 # 36/36 Multi-Agent papers were falsely flagged).
 _INLINE_HEADING_RE = re.compile(r"(?<=[^#\s])#{2,}\s")
+# Structural HTML tags that have no reason to appear in converted prose. The
+# multi-image grid intentionally emits <table>/<img> HTML, so those are not
+# listed. A leaked <dl>/<div>/<svg>/... is a builder fallback, i.e. content
+# that was not converted at all.
+_RAW_HTML_BLOCK_RE = re.compile(
+    r"</?(?:div|span|dl|dt|dd|svg|figure|section|li|ul|ol|nav|aside|details|form|object)\b",
+    re.IGNORECASE,
+)
 _LONG_LINE_CHARS = 2000
 _MAX_DETAILS = 3
 
@@ -381,6 +369,14 @@ def detect_markdown_structure_issues(
             shown += f" (+{extra} more lines)"
         issues.append(MarkdownStructureIssue("broken_math", shown))
 
+    # 6. Leaked structural HTML (builder fell back to RawBlock/RawInline).
+    # Skip when raw table markup was already reported: the same leaked blocks
+    # would otherwise produce two warnings for one problem.
+    if not raw_hits:
+        raw_html = len(_RAW_HTML_BLOCK_RE.findall(prose))
+        if raw_html:
+            issues.append(MarkdownStructureIssue("raw_html_block", f"{raw_html} raw HTML tag(s)"))
+
     return issues
 
 
@@ -395,6 +391,7 @@ _STRUCTURE_ADVICE = {
     "long_pipe_line": "Suspected stale v0.15.1 output (table collapsed into one line):",
     "inline_heading": "Suspected stale v0.15.1 output (heading glued to preceding text):",
     "broken_math": r"Broken inline math (e.g. $\<br>$):",
+    "raw_html_block": "Structural HTML leaked into the Markdown (unconverted block):",
 }
 
 

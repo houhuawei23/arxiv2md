@@ -585,3 +585,20 @@ class TestLongLinkNotTornByWrap:
         lines = out.split("\n")
         assert len(lines) == 1
         assert f"]({url})" in lines[0]
+
+
+def test_empty_table_with_caption_keeps_caption() -> None:
+    """A caption-only table must not disappear (pandoc emits 0-row tables)."""
+    from arxiv2md_beta.ir import TableIR, TextIR
+    from arxiv2md_beta.ir.emitters.markdown import MarkdownEmitter
+
+    out = MarkdownEmitter()._emit_block(TableIR(caption=[TextIR(text="Table 1: Results")]))
+    assert "Table 1: Results" in out
+
+
+def test_algorithm_and_raw_block_are_block_level_in_list() -> None:
+    from arxiv2md_beta.ir import AlgorithmIR, RawBlockIR
+    from arxiv2md_beta.ir.emitters.markdown import _is_block_level_in_list
+
+    assert _is_block_level_in_list(AlgorithmIR())
+    assert _is_block_level_in_list(RawBlockIR(content="<div>x</div>"))

@@ -19,6 +19,7 @@ from loguru import logger
 from arxiv2md_beta.config import get_settings
 from arxiv2md_beta.exceptions import NetworkError, NonRetryableNetworkError
 from arxiv2md_beta.network.download import (
+    _file_is_pdf,
     cache_dir_for,
     download_file_with_retries,
     fetch_text_with_retries,
@@ -144,10 +145,13 @@ async def fetch_arxiv_pdf(
     cache_path = cache_dir_for(arxiv_id, version) / "paper.pdf"
 
     if use_cache and is_cache_fresh(cache_path):
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.copy2, cache_path, output_path)
-        logger.debug(f"Using cached PDF for {arxiv_id}")
-        return output_path
+        if not _file_is_pdf(cache_path):
+            cache_path.unlink(missing_ok=True)
+        else:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.copy2, cache_path, output_path)
+            logger.debug(f"Using cached PDF for {arxiv_id}")
+            return output_path
 
     pdf_url = get_settings().urls.arxiv_pdf_template.format(base_id=strip_version(arxiv_id))
 
@@ -160,6 +164,9 @@ async def fetch_arxiv_pdf(
             not_found_error=lambda: NonRetryableNetworkError(f"PDF not found at {url}", status_code=404),
             disable_tqdm=disable_tqdm,
         )
+        if not _file_is_pdf(cache_path):
+            cache_path.unlink(missing_ok=True)
+            raise NonRetryableNetworkError(f"Downloaded PDF is not a PDF file: {url}")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(shutil.copy2, cache_path, output_path)
         return output_path

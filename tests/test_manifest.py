@@ -158,3 +158,38 @@ def test_build_paper_manifest_reuses_token_count(monkeypatch: pytest.MonkeyPatch
         token_count=4242,
     )
     assert m["token_estimate"] == 4242
+
+
+def test_manifest_records_degradation_warnings() -> None:
+    """Status stays ok, but a degraded product is no longer invisible."""
+    m = build_paper_manifest(
+        arxiv_id="2501.11120",
+        title="T",
+        submission_date=None,
+        source_url=None,
+        pdf_path=None,
+        markdown_file="paper.md",
+        output_text="body",
+        parser="html",
+        naming_scheme="arxiv-ym",
+        duration_seconds=None,
+        status="ok",
+        warnings=["missing_image: images/fig1.png"],
+    )
+    assert m["degraded"] is True
+    assert m["warnings"] == ["missing_image: images/fig1.png"]
+
+    clean = build_paper_manifest(
+        arxiv_id="2501.11121",
+        title="T",
+        submission_date=None,
+        source_url=None,
+        pdf_path=None,
+        markdown_file="paper.md",
+        output_text="body",
+        parser="html",
+        naming_scheme="arxiv-ym",
+        duration_seconds=None,
+        status="ok",
+    )
+    assert clean["degraded"] is False and clean["warnings"] == []

@@ -113,3 +113,24 @@ class TestEnvUnknownKeyWarning:
             import os
 
             os.environ.pop("ARXIV2MD_BETA_OUTPUTS__TYPO", None)
+
+
+def test_config_path_env_is_not_a_config_key() -> None:
+    import os
+
+    os.environ["ARXIV2MD_BETA_CONFIG_PATH"] = "/tmp/x.yml"
+    try:
+        overlay = loader.env_overlay_from_os()
+        assert "config_path" not in overlay
+    finally:
+        os.environ.pop("ARXIV2MD_BETA_CONFIG_PATH", None)
+
+
+def test_user_yaml_environment_selects_profile(tmp_path: Path) -> None:
+    """app.environment in user YAML must apply that profile, not just report it."""
+    user = tmp_path / "config.yml"
+    user.write_text("app:\n  environment: test\n", encoding="utf-8")
+    s = loader.load_settings(config_path=user)
+    assert s.app.environment == "test"
+    # environments/test.yml sets cache.ttl_seconds: 0, differing from production.
+    assert s.cache.ttl_seconds == 0

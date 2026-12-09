@@ -52,7 +52,9 @@ def config_show(
         syntax = Syntax(yaml_str, "yaml", theme="monokai", line_numbers=True)
         console.print(Panel(syntax, title="Effective Configuration"))
     elif format == "json":
-        console.print(json.dumps(config_dict, indent=2, default=str))
+        # Plain echo: Rich wraps long lines, which split URL strings and made
+        # the JSON unparsable.
+        typer.echo(json.dumps(config_dict, indent=2, default=str))
     elif format == "table":
         table = Table(title="Effective Configuration")
         table.add_column("Section", style="cyan")

@@ -161,12 +161,12 @@ arxiv2md-beta bibtex 2501.11120 -o refs.bib
 | 文件 | 说明 |
 |---|---|
 | `paper.md`（按命名方案命名） | 正文 Markdown；默认带扁平 YAML front matter（`output.md_front_matter` 可关） |
-| `references.md` / `appendix.md` | 参考文献与附录 sidecar（存在时拆分） |
+| `References.md` / `Appendix.md`（其它命名方案为 `<stem>-References.md` / `<stem>-Appendix.md`） | 参考文献与附录 sidecar（存在时拆分；锚点链接指向对应文件） |
 | `images/` | 本地化图片 |
-| `paper.pdf` | arXiv PDF（`--skip-pdf-download` 关闭） |
+| `paper.pdf` / `<目录名>.pdf` | arXiv PDF（`paper-pipeline` 内部方案为 `<目录名>.pdf`；`--skip-pdf-download` 关闭） |
 | `paper.yml` | 论文元数据（schema v2，见 [`docs/metadata.md`](docs/metadata.md)） |
 | `paper.bib` | BibTeX 条目（用户手改在更新时保留） |
-| `paper.manifest.json` | 自描述 manifest：arXiv ID、标题、来源 URL、PDF 路径、字数/字节/token、耗时、状态（`ok` / `allowed_stub` / `pdf_fallback`）、工具版本 |
+| `paper.manifest.json` | 自描述 manifest：arXiv ID、标题、来源 URL、PDF 路径、字数/字节/token、耗时、状态（`ok` / `pdf_only` / `allowed_stub` / `pdf_fallback`）、`degraded` 与 `warnings`（结构体检发现）、工具版本 |
 | `paper.meta.json` 等 | `--structured-output` 导出的结构化 JSON（见下） |
 
 batch 结束后在输出根增量维护 `download_manifest.json`（totals + entries，原子重写）；中断后重跑预填已完成条目并只重试其余。启用结构化导出时输出根还会写 `.arxiv2md-result-<id>.json` 侧车（含 `structured_paths` 路径表）。
@@ -375,6 +375,7 @@ src/arxiv2md_beta/
 │   │   ├── parser.py      #   BeautifulSoup → ParsedArxivHtml（契约在 contracts.py）
 │   │   ├── authors.py     #   作者-单位抽取（五种策略 + 启发式关键词表）
 │   │   ├── degraded.py    #   退化 LaTeXML 输出的文档根/标题/摘要恢复启发式
+│   │   ├── completeness.py #   HTML 静默截断检测 + 产物 Markdown 结构体检
 │   │   └── svg_repair.py  #   SVG 修复
 │   └── latex/             # TeX 源处理
 │       ├── tex_source.py  #   TeX 源下载 / 缓存 / 归档解压（staging swap；契约 TexSourceInfo）

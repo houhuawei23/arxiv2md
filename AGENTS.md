@@ -34,7 +34,7 @@
 uv sync                                   # 基础安装（dev group 默认随同步安装）
 uv sync --extra latex                     # LaTeX 模式（需系统 Pandoc）
 uv sync --extra browser                   # 知乎 Playwright 渲染
-uv run pytest tests/ -q                   # 全量（基线 968 passed / 3 skipped）
+uv run pytest tests/ -q                   # 全量（基线 1044 passed / 3 skipped）
 uv run pytest tests/test_query_parser.py -v
 GOLDEN_REGEN=1 uv run pytest tests/test_golden_snapshot.py   # 有意变更输出时重生成快照
 ruff check src/arxiv2md_beta tests && ruff format --check src/arxiv2md_beta tests

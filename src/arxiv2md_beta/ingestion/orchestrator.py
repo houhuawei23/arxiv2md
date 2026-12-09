@@ -21,6 +21,7 @@ from arxiv2md_beta.exceptions import (
     ImageProcessingError,
     NetworkError,
     ParseError,
+    ParserNotAvailableError,
     StorageError,
 )
 from arxiv2md_beta.images import process_images_async
@@ -147,6 +148,10 @@ class IngestionOrchestrator:
             # minimal output (directory + paper.yml + stub paper.md + PDF).
             latex = await self._try_latex_fallback(tex_task)
             if latex is not None:
+                # params.parser is still "html" (the CLI default); record that
+                # the emitted Markdown actually came from the TeX source so the
+                # manifest does not claim parser: html.
+                latex[1].parser_override = "latex"
                 return latex
             await self._reap_tex_task(tex_task)
             return await self._run_pdf_only_fallback()
@@ -254,6 +259,14 @@ class IngestionOrchestrator:
         except NetworkError as e:
             # Includes TexSourceNotFoundError (404 / PDF-only submissions).
             logger.warning(f"[{self._query.arxiv_id}] LaTeX source unavailable: {e}")
+            return None
+        except ParserNotAvailableError as e:
+            # Missing Pandoc/pypandoc is an environment problem, not a source
+            # problem: say so instead of the generic "conversion failed".
+            logger.warning(
+                f"[{self._query.arxiv_id}] LaTeX fallback unavailable ({e}); "
+                "install Pandoc + `uv sync --extra latex` to enable it."
+            )
             return None
         except (
             ImageProcessingError,

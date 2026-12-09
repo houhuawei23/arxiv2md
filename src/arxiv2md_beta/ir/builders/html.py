@@ -11,7 +11,7 @@ from collections import deque
 from collections.abc import Iterable
 from typing import Any, cast
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from arxiv2md_beta.contracts import ParsedArxivHtml
 from arxiv2md_beta.ir.assets import SvgAsset
@@ -241,6 +241,10 @@ class HTMLBuilder(IRBuilder):
         blocks: list[BlockUnion] = []
         for child in children:
             if isinstance(child, NavigableString):
+                # HTML comments are not content; str() of a Comment is its
+                # text, which used to leak into the Markdown as a paragraph.
+                if isinstance(child, Comment):
+                    continue
                 text = re.sub(r"\s+", " ", str(child)).strip()
                 if text:
                     blocks.append(
@@ -311,8 +315,14 @@ class HTMLBuilder(IRBuilder):
         if tag_name == "dl":
             return self._build_description_list(tag)
 
-        # ar5iv equation tables rendered as <span class="ltx_equation ltx_eqn_table">
+        # ar5iv equation tables rendered as <span class="ltx_equation ltx_eqn_table">.
+        # An equation *group* (align/gather) has one <tr> per numbered line:
+        # joining the whole table's annotations into one $$ kept only the first
+        # number and concatenated unrelated rows. Emit one EquationIR per row.
         if tag_name in ("span", "div") and _is_equation_table(tag):
+            group = self._build_equation_group(tag)
+            if group is not None:
+                return group
             latex = self._extract_equation_latex(tag)
             if not latex:
                 return None
@@ -427,6 +437,52 @@ class HTMLBuilder(IRBuilder):
             if il is None:
                 return None
             return ParagraphIR(inlines=il if isinstance(il, list) else [il])
+
+        # Images at block position: LaTeXML occasionally emits a bare
+        # ``<img>``/``<object>`` under ``div.ltx_para`` instead of inside a
+        # <figure>. The raw fallback leaked the tag with an unresolved
+        # relative src, so the image was never copied/localised.
+        if tag_name in ("img", "object"):
+            il = self._tag_to_inline(tag)
+            if il is None:
+                return None
+            return ParagraphIR(inlines=il if isinstance(il, list) else [il])
+
+        # Block containers without a dedicated branch: recurse so their text
+        # survives instead of leaking the whole tag as raw HTML. These are
+        # ordinary HTML5 page chrome that third-party mirrors/local files use
+        # (details/aside/form/...); a bare tag copy is never better than its
+        # text content.
+        if tag_name in (
+            "details",
+            "summary",
+            "fieldset",
+            "form",
+            "aside",
+            "address",
+            "header",
+            "footer",
+            "nav",
+            "main",
+            "thead",
+            "tbody",
+            "tfoot",
+            "caption",
+            "figcaption",
+        ):
+            blocks = self._children_to_blocks(tag.children)
+            return blocks or None
+
+        # Orphan list item (outside <ul>/<ol>): treat as a paragraph rather
+        # than emitting a raw <li>.
+        if tag_name == "li":
+            inlines = self._tag_to_inlines(tag)
+            return ParagraphIR(inlines=inlines) if inlines else None
+
+        # Embedded media has no Markdown representation and no readable text;
+        # dropping it beats leaking an <iframe>/<video> tag into the product.
+        if tag_name in ("iframe", "video", "audio", "embed", "canvas"):
+            return None
 
         # Raw fallback
         return RawBlockIR(
@@ -605,32 +661,41 @@ class HTMLBuilder(IRBuilder):
         mark = tag.find("sup", class_="ltx_note_mark")
         marker_text = self._get_text(mark) if isinstance(mark, Tag) else ""
 
-        # Extract content from .ltx_note_content
+        # Extract content. Prefer ltx_note_content, then the outer wrapper (a
+        # flat note without the inner span), and only then the whole note.
+        # Restricting to ltx_note_content silently dropped the body of every
+        # flat-shaped footnote, leaving a bare superscript.
         content_tag = tag.find("span", class_="ltx_note_content")
+        if not isinstance(content_tag, Tag):
+            content_tag = tag.find("span", class_="ltx_note_outer")
+        if not isinstance(content_tag, Tag):
+            content_tag = tag
         if isinstance(content_tag, Tag):
             # Parse a copy to avoid mutating the original tree
-            content_copy = BeautifulSoup(str(content_tag), "html.parser").find("span", class_="ltx_note_content")
-            if isinstance(content_copy, Tag):
-                # Remove inner note marks and tags so only the actual text remains
-                for inner_mark in content_copy.find_all("sup", class_="ltx_note_mark"):
-                    inner_mark.decompose()
-                for inner_tag in content_copy.find_all("span", class_="ltx_tag_note"):
-                    inner_tag.decompose()
+            content_root: BeautifulSoup | Tag = BeautifulSoup(str(content_tag), "html.parser")
+            copied = content_root.find("span", class_=re.compile(r"ltx_note_(content|outer)"))
+            if isinstance(copied, Tag):
+                content_root = copied
+            # Remove inner note marks and tags so only the actual text remains
+            for inner_mark in content_root.find_all("sup", class_="ltx_note_mark"):
+                inner_mark.decompose()
+            for inner_tag in content_root.find_all("span", class_="ltx_tag_note"):
+                inner_tag.decompose()
 
-                content_inlines = self._tag_to_inlines(content_copy)
-                if content_inlines:
-                    self._pending_footnotes.append(
-                        BlockQuoteIR(
-                            blocks=[
-                                ParagraphIR(
-                                    inlines=[
-                                        TextIR(text=f"Footnote {marker_text}: "),
-                                        *content_inlines,
-                                    ]
-                                )
-                            ]
-                        )
+            content_inlines = self._tag_to_inlines(content_root)
+            if content_inlines:
+                self._pending_footnotes.append(
+                    BlockQuoteIR(
+                        blocks=[
+                            ParagraphIR(
+                                inlines=[
+                                    TextIR(text=f"Footnote {marker_text}: "),
+                                    *content_inlines,
+                                ]
+                            )
+                        ]
                     )
+                )
 
         return SuperscriptIR(inlines=[TextIR(text=marker_text)])
 
@@ -654,6 +719,26 @@ class HTMLBuilder(IRBuilder):
         result = re.sub(r"\s+", " ", text).strip()
         self._text_cache[tag] = result
         return result
+
+    def _build_equation_group(self, tag: Tag) -> list[BlockUnion] | None:
+        """Split a multi-row align/gather table into one equation per row.
+
+        Returns ``None`` unless at least two rows carry their own number;
+        single-row tables keep the existing whole-tag extraction.
+        """
+        rows = tag.find_all("tr")
+        if len(rows) < 2:
+            return None
+        numbered = [(row, _extract_equation_number(row)) for row in rows]
+        numbered = [(row, num) for row, num in numbered if num]
+        if len(numbered) < 2:
+            return None
+        equations: list[BlockUnion] = []
+        for row, num in numbered:
+            latex = self._extract_equation_latex(row)
+            if latex:
+                equations.append(EquationIR(latex=latex, equation_number=num))
+        return equations or None
 
     def _extract_equation_latex(self, tag: Tag) -> str:
         r"""Extract LaTeX from an equation table, preferring <math> annotations.
@@ -756,10 +841,24 @@ class HTMLBuilder(IRBuilder):
         """Build a FigureIR or AlgorithmIR from a <figure> tag."""
         tag_classes = " ".join(css_classes(tag))
 
-        # Caption
-        caption_tag = tag.find("figcaption")
-        if not isinstance(caption_tag, Tag):
-            caption_tag = tag.find("span", class_=re.compile(r"ltx_caption"))
+        # Caption: the figure's own direct child first. ``find("figcaption")``
+        # returned the first descendant, so a nested panel figure's caption
+        # (``(a) Audio-role annotation``) overwrote the outer Figure 11 caption
+        # and the figure lost its number/anchor entirely (arXiv 2611.21373).
+        caption_tag: Tag | None = None
+        for candidate in tag.children:
+            if isinstance(candidate, Tag) and candidate.name == "figcaption":
+                caption_tag = candidate
+                break
+        if caption_tag is None:
+            for candidate in tag.children:
+                if isinstance(candidate, Tag) and candidate.name == "span" and "ltx_caption" in css_classes(candidate):
+                    caption_tag = candidate
+                    break
+        if caption_tag is None:
+            fallback = tag.find("span", class_=re.compile(r"ltx_caption"))
+            if isinstance(fallback, Tag):
+                caption_tag = fallback
         if isinstance(caption_tag, Tag):
             caption = self._tag_to_inlines(caption_tag)
             caption_text = self._get_text(caption_tag)
@@ -1134,6 +1233,15 @@ class HTMLBuilder(IRBuilder):
                                     start=_parse_list_start(child) if child.name == "ol" else None,
                                 )
                             )
+                    elif child.name in ("dl", "table", "figure"):
+                        # Route the container itself through the block builder
+                        # (recursing into its children would lose the table /
+                        # description-list semantics and leak their tags).
+                        res = self._tag_to_blocks(child)
+                        if isinstance(res, list):
+                            item_blocks.extend(res)
+                        elif res is not None:
+                            item_blocks.append(res)
                     elif child.name in ("section", "article", "div", "span"):
                         # Recurse generically so that block-level siblings (e.g.
                         # nested ar5iv lists inside <div class="ltx_para">) are

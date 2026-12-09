@@ -25,6 +25,7 @@
     }
   ],
   "content_sha256": "14307a49998ea9352cc4754f07707602755135d6a5c43e8b9c561643fc146db6",
+  "footnotes": [],
   "front_matter": [],
   "parser": "latex",
   "schema_version": "2.0",
@@ -175,8 +176,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": "1",
       "struct_id": "sec_1",
-      "title": "1 Introduction"
+      "title": "1 Introduction",
+      "unnumbered": false
     },
     {
       "anchor": "sec:methods",
@@ -325,8 +328,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": "2",
       "struct_id": "sec_2",
-      "title": "2 Methods"
+      "title": "2 Methods",
+      "unnumbered": false
     },
     {
       "anchor": "sec:results",
@@ -471,8 +476,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": "3",
       "struct_id": "sec_3",
-      "title": "3 Results"
+      "title": "3 Results",
+      "unnumbered": false
     },
     {
       "anchor": "sec:conclusion",
@@ -530,8 +537,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": "4",
       "struct_id": "sec_4",
-      "title": "4 Conclusion"
+      "title": "4 Conclusion",
+      "unnumbered": false
     },
     {
       "anchor": "references",
@@ -760,8 +769,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": null,
       "struct_id": "sec_4-2",
-      "title": "References"
+      "title": "References",
+      "unnumbered": true
     }
   ],
   "submission_date": null,

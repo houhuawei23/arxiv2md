@@ -46,6 +46,7 @@ def build_paper_manifest(
     duration_seconds: float | None,
     status: str,
     token_count: int | None = None,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble the per-paper manifest payload (pure; no I/O).
 
@@ -71,6 +72,12 @@ def build_paper_manifest(
         "generated_at": _utc_now_iso(),
         "duration_seconds": duration_seconds,
         "status": status,
+        # Structured degradations (missing images, leaked HTML, truncated
+        # source) are not failures, but a manifest that says only "ok" hides
+        # them from every downstream consumer. ``degraded`` is the machine
+        # predicate; ``warnings`` keeps the detail.
+        "degraded": bool(warnings),
+        "warnings": list(warnings or []),
     }
 
 

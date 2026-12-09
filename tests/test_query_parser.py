@@ -97,7 +97,7 @@ class TestLocalHtmlParsing:
 
     def test_parse_local_html_not_found(self):
         """Parse non-existent HTML file raises error."""
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(UserInputError):
             parse_local_html("/nonexistent/paper.html")
 
 
@@ -147,5 +147,5 @@ class TestLocalArchiveParsing:
 
     def test_parse_local_archive_not_found(self):
         """Parse non-existent archive raises error."""
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(UserInputError):
             parse_local_archive("/nonexistent/paper.tar.gz")

@@ -171,3 +171,26 @@ class TestRecordedPrefixStripping:
         assert [s.title for s in main] == ["1 2000 Appendix"]
         assert [s.title for s in refs] == ["2 References"]
         assert app == []
+
+
+class TestIncludeKeepsSelectedParentSubtree:
+    def test_selected_parent_keeps_all_children(self):
+        from arxiv2md_beta.ir import DocumentIR, PaperMetadata, ParagraphIR, SectionIR
+
+        doc = DocumentIR(
+            metadata=PaperMetadata(arxiv_id="test"),
+            sections=[
+                SectionIR(
+                    title="Methods",
+                    level=1,
+                    blocks=[ParagraphIR(inlines=[])],
+                    children=[
+                        SectionIR(title="Training", level=2, blocks=[ParagraphIR(inlines=[])]),
+                        SectionIR(title="Evaluation", level=2, blocks=[ParagraphIR(inlines=[])]),
+                    ],
+                ),
+            ],
+        )
+        SectionFilterPass(mode="include", selected=["Methods"]).run(doc)
+        assert len(doc.sections) == 1
+        assert [c.title for c in doc.sections[0].children] == ["Training", "Evaluation"]

@@ -281,6 +281,12 @@ class MarkdownEmitter(IREmitter):
         def flush_run() -> None:
             if not run:
                 return
+            # --remove-inline-citations must drop numeric citation runs too;
+            # this branch used to bypass the flag (only the non-numeric path
+            # in _emit_inline honoured it), so "(9)" survived in the output.
+            if self.remove_inline_citations:
+                run.clear()
+                return
             num_lists = [_citation_nums(il.target_id) for il in run]
             if all(n is not None for n in num_lists):
                 nums = [n for sub in num_lists if sub is not None for n in sub]
@@ -308,10 +314,10 @@ class MarkdownEmitter(IREmitter):
         # (the opening "$$" must start a fresh line, or renderers treat the
         # rest of the paragraph as math/literal). Pseudocode steps end with
         # display equations ("...computed as: $$\n...\n$$"); force the fences
-        # onto their own lines without touching inline "$...$" spans.
-        if "$$" in result:
-            result = re.sub(r"([^\n])[ \t]*\$\$", r"\1\n$$", result)
-            result = re.sub(r"\$\$(?!\n)", "$$\n", result)
+        # onto their own lines without touching inline "$...$" spans — and
+        # never inside a code span, where "$$" is literal shell text.
+        if "$$" in result and not self._code_span_depth:
+            result = _break_display_math_outside_code(result)
         return result
 
     def _emit_inline(self, inline) -> str:
@@ -370,7 +376,7 @@ class MarkdownEmitter(IREmitter):
                 # them in the text — the emitter adds its own below.
                 if cite_text.startswith("[") and cite_text.endswith("]"):
                     cite_text = cite_text[1:-1].strip()
-                if inline.target_id and self.linked_citations:
+                if inline.target_id and self.linked_citations and self.include_anchors:
                     return f"[{escape_md_text(cite_text)}](#{escape_url(inline.target_id)})"
                 return f"[{escape_md_text(cite_text)}]"
             if inline.kind == "internal" and inline.target_id:
@@ -495,7 +501,11 @@ class MarkdownEmitter(IREmitter):
         ]
 
         if not headers and not rows:
-            return ""
+            # LaTeX can produce a caption-only table (pandoc drops an empty
+            # tabular body). Dropping the whole block silently lost the
+            # caption and anchor; keep the caption instead.
+            caption = self._emit_inlines(tbl.caption)
+            return _blockquote_lines(caption) if caption else ""
 
         max_cols = max([len(headers)] + [len(r) for r in rows])
 
@@ -541,6 +551,11 @@ class MarkdownEmitter(IREmitter):
                 return il.model_copy(update={"latex": escape_math_pipes(il.latex)})
             return il
         if t in ("emphasis", "superscript", "subscript") and getattr(il, "inlines", None):
+            return il.model_copy(update={"inlines": self._cell_inlines(il.inlines)})
+        if t == "link" and getattr(il, "inlines", None):
+            # Math inside a link label must also get the \vert treatment;
+            # otherwise the pipe-table escaper rewrites it after the math
+            # normaliser has run.
             return il.model_copy(update={"inlines": self._cell_inlines(il.inlines)})
         return il
 
@@ -689,10 +704,60 @@ def _is_block_level_in_list(block) -> bool:
     """Return True for blocks that should sit on their own line inside a list item.
 
     Headings count: flattening one into the item line emits a literal
-    "# Foo" (audit5 I-13).
+    "# Foo" (audit5 I-13). Algorithms and raw HTML blocks need it too — the
+    text-flattening path dropped their anchors and leaked markup into the
+    item line.
     """
     t = getattr(block, "type", None)
-    return t in ("equation", "figure", "table", "code", "blockquote", "rule", "heading")
+    return t in (
+        "equation",
+        "figure",
+        "table",
+        "code",
+        "blockquote",
+        "rule",
+        "heading",
+        "algorithm",
+        "raw_block",
+    )
+
+
+def _break_display_math_outside_code(text: str) -> str:
+    """Put ``$$`` fences on their own lines, skipping code spans.
+
+    ``_emit_inlines`` renders code spans as backtick-delimited verbatim text;
+    ``echo $$HOME`` inside one must not be split. Split the string into
+    fenced-code / prose segments and apply the fence normalisation only to
+    the prose segments.
+    """
+    parts: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != "`":
+            j = text.find("`", i)
+            j = n if j < 0 else j
+            parts.append(_normalize_display_math_fences(text[i:j]))
+            i = j
+            continue
+        run_end = i
+        while run_end < n and text[run_end] == "`":
+            run_end += 1
+        fence = text[i:run_end]
+        close = text.find(fence, run_end)
+        if close < 0:
+            parts.append(text[i:])
+            break
+        parts.append(text[i : close + len(fence)])
+        i = close + len(fence)
+    return "".join(parts)
+
+
+def _normalize_display_math_fences(segment: str) -> str:
+    if "$$" not in segment:
+        return segment
+    segment = re.sub(r"([^\n])[ \t]*\$\$", r"\1\n$$", segment)
+    return re.sub(r"\$\$(?!\n)", "$$\n", segment)
 
 
 def _wrap_line(line: str, continuation_indent: str, width: int = 100) -> list[str]:

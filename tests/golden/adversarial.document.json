@@ -15,6 +15,7 @@
     }
   ],
   "content_sha256": "d2c549cf2fcef614bfd6f35ac8dde8704b1c9f470e733ff947dca8c138819615",
+  "footnotes": [],
   "front_matter": [],
   "parser": "latex",
   "schema_version": "2.0",
@@ -24,16 +25,20 @@
       "blocks": [],
       "children": [],
       "level": 2,
+      "number_prefix": "1",
       "struct_id": "sec_1",
-      "title": "1 Special _chars_ in Titles: *stars* [brackets]"
+      "title": "1 Special _chars_ in Titles: *stars* [brackets]",
+      "unnumbered": false
     },
     {
       "anchor": "escapes-and-verbatim",
       "blocks": [],
       "children": [],
       "level": 2,
+      "number_prefix": "2",
       "struct_id": "sec_2",
-      "title": "2 Escapes and Verbatim"
+      "title": "2 Escapes and Verbatim",
+      "unnumbered": false
     },
     {
       "anchor": "comment-guard",
@@ -514,8 +519,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": "3",
       "struct_id": "sec_3",
-      "title": "3 Comment Guard"
+      "title": "3 Comment Guard",
+      "unnumbered": false
     },
     {
       "anchor": "references",
@@ -717,8 +724,10 @@
       ],
       "children": [],
       "level": 2,
+      "number_prefix": null,
       "struct_id": "sec_3-2",
-      "title": "References"
+      "title": "References",
+      "unnumbered": true
     }
   ],
   "submission_date": null,

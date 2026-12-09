@@ -95,6 +95,8 @@ def _section_to_dict(sec: SectionIR) -> dict[str, Any]:
         "level": sec.level,
         "anchor": sec.anchor,
         "struct_id": sec.struct_id,
+        "unnumbered": sec.unnumbered,
+        "number_prefix": sec.number_prefix,
         "blocks": blocks,
         "children": [_section_to_dict(c) for c in sec.children],
     }
@@ -131,8 +133,10 @@ def _content_fingerprint(doc: DocumentIR) -> str:
     from arxiv2md_beta.ir.visitor import TextCollector, walk
 
     parts: list[str] = []
-    if doc.abstract:
-        for block in doc.abstract:
+    streams: list[list] = [doc.front_matter, doc.abstract]
+    streams.extend(fn.blocks for fn in doc.footnotes)
+    for blocks in streams:
+        for block in blocks:
             collector = TextCollector()
             walk(block, collector)
             parts.extend(collector.texts)
@@ -162,6 +166,11 @@ def build_graph(doc: DocumentIR) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
 
+    # struct_ids are the graph's node keys; backfill on a copy so a direct
+    # build_graph() call cannot emit duplicate "sec_unknown" nodes.
+    doc = doc.model_copy(deep=True)
+    _assign_struct_ids(doc.sections)
+
     arxiv_id = doc.metadata.arxiv_id
     nodes.append(
         {
@@ -170,6 +179,16 @@ def build_graph(doc: DocumentIR) -> dict[str, Any]:
             "properties": {"arxiv_id": arxiv_id},
         }
     )
+
+    def add_block_stream(parent_id: str, prefix: str, blocks: list) -> None:
+        prev_bid: str | None = None
+        for bi, blk in enumerate(blocks):
+            bid = f"{prefix}:b{bi}:{blk.type}"
+            nodes.append({"id": bid, "type": "block", "properties": {"block_type": blk.type}})
+            edges.append({"src": parent_id, "dst": bid, "type": "contains"})
+            if prev_bid is not None:
+                edges.append({"src": prev_bid, "dst": bid, "type": "next", "properties": {"scope": "block"}})
+            prev_bid = bid
 
     # Walk sections
     def walk_sections(
@@ -201,31 +220,21 @@ def build_graph(doc: DocumentIR) -> dict[str, Any]:
             prev_sid = sid
 
             # Add block nodes for this section
-            prev_bid: str | None = None
-            for bi, blk in enumerate(sec.blocks):
-                bid = f"{sid}:b{bi}:{blk.type}"
-                nodes.append(
-                    {
-                        "id": bid,
-                        "type": "block",
-                        "properties": {"block_type": blk.type},
-                    }
-                )
-                edges.append({"src": sid, "dst": bid, "type": "contains"})
-                if prev_bid is not None:
-                    edges.append(
-                        {
-                            "src": prev_bid,
-                            "dst": bid,
-                            "type": "next",
-                            "properties": {"scope": "block"},
-                        }
-                    )
-                prev_bid = bid
+            add_block_stream(sid, sid, sec.blocks)
 
             walk_sections(sid, sec.children, False)
 
     walk_sections("paper", doc.sections, True)
+    # Abstract / front matter / footnotes are part of the document too; they
+    # used to be invisible to the graph even though paper.document.json
+    # contains them.
+    add_block_stream("paper", "paper:abstract", doc.abstract)
+    add_block_stream("paper", "paper:front_matter", doc.front_matter)
+    for fn in doc.footnotes:
+        fid = f"footnote:{fn.number}"
+        nodes.append({"id": fid, "type": "footnote", "properties": {"number": fn.number}})
+        edges.append({"src": "paper", "dst": fid, "type": "contains"})
+        add_block_stream(fid, fid, fn.blocks)
 
     # Asset nodes — dedup by path: the same image can back several figures,
     # and duplicate node ids would corrupt the graph.
@@ -348,6 +357,7 @@ class JsonEmitter(IREmitter):
             "abstract": [b.model_dump(exclude_none=True) for b in doc.abstract],
             "front_matter": [b.model_dump(exclude_none=True) for b in doc.front_matter],
             "sections": [_section_to_dict(s) for s in doc.sections],
+            "footnotes": [f.model_dump(exclude_none=True) for f in doc.footnotes],
         }
 
     def _build_full(self, doc: DocumentIR) -> dict[str, Any]:

@@ -98,15 +98,18 @@ def _run_paper_yml_migrate(path: Path) -> Path:
     if not path.is_file():
         raise FileNotFoundError(f"paper.yml not found: {path}")
     existing = load_paper_yml(path)
-    _, extracted_bibtex = migrate_paper_yml_v1_to_v2(copy.deepcopy(existing))
+    migrated, extracted_bibtex = migrate_paper_yml_v1_to_v2(copy.deepcopy(existing))
     if extracted_bibtex is None and existing.get("paper", {}).get("schema") == PAPER_YML_SCHEMA_VERSION:
         print(str(path))
         return path
-    aid = arxiv_id_from_paper_yml_dict(existing)
+    # Migrate the existing document as-is: rebuilding it from {arxiv_id,title}
+    # and then merging dropped real bibliography fields (venue/doi/type were
+    # replaced by the arXiv-default preprint values).
     write_paper_yml_file(
-        {"arxiv_id": aid, "title": existing.get("paper", {}).get("title") or ""},
+        {"bibtex": extracted_bibtex or ""},
         path,
-        merge_existing=existing,
+        merge_existing=migrated,
+        fresh=migrated,
     )
     print(str(path))
     return path

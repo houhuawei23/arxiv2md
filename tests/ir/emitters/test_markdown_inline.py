@@ -239,3 +239,30 @@ class TestCitationRunSeparators:
             ]
         )
         assert emitter._emit_inlines(p.inlines) == "(1), done."
+
+
+class TestRemoveInlineCitationsOnRuns:
+    """Numeric citation runs must honour --remove-inline-citations."""
+
+    def test_two_citation_run_is_removed(self):
+        emitter = MarkdownEmitter(remove_inline_citations=True)
+        p = ParagraphIR(
+            inlines=[
+                TextIR(text="Prior work "),
+                LinkIR(kind="citation", target_id="ref-9", inlines=[TextIR(text="[9]")]),
+                LinkIR(kind="citation", target_id="ref-3", inlines=[TextIR(text="[3]")]),
+                TextIR(text=" shows."),
+            ]
+        )
+        out = emitter._emit_inlines(p.inlines)
+        assert "9" not in out and "3" not in out
+        assert out == "Prior work  shows."
+
+
+class TestDisplayMathCodeSpan:
+    def test_dollar_fence_inside_code_span_untouched(self):
+        emitter = MarkdownEmitter()
+        p = ParagraphIR(inlines=[EmphasisIR(style="code", inlines=[TextIR(text="echo $$HOME")])])
+        out = emitter._emit_inlines(p.inlines)
+        assert out == "`echo $$HOME`"
+        assert "\n" not in out

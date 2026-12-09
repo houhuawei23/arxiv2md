@@ -164,6 +164,11 @@ class NumberingPass(IRPass):
             self._number_blocks([block], ctx)
         for section in doc.sections:
             self._number_section(section, ctx)
+        # Footnotes live outside the section tree but can hold figures,
+        # tables and equations; leaving them out gave those blocks no id and
+        # their links stayed on raw fragments.
+        for footnote in doc.footnotes:
+            self._number_blocks(footnote.blocks, ctx)
 
         # Register every anchor now present on the document so the slugs
         # assigned below cannot collide with an existing one.
@@ -184,6 +189,9 @@ class NumberingPass(IRPass):
             self._scan_block_anchors(block)
         for block in doc.front_matter:
             self._scan_block_anchors(block)
+        for footnote in doc.footnotes:
+            for block in footnote.blocks:
+                self._scan_block_anchors(block)
         for section in doc.sections:
             self._scan_section_anchors(section)
 
@@ -224,6 +232,9 @@ class NumberingPass(IRPass):
     def _anchor_front_matter(self, doc: DocumentIR) -> None:
         for block in doc.front_matter:
             self._anchor_block(block)
+        for footnote in doc.footnotes:
+            for block in footnote.blocks:
+                self._anchor_block(block)
 
     def _anchor_sections(self, doc: DocumentIR) -> None:
         for section in doc.sections:
@@ -318,6 +329,8 @@ class NumberingPass(IRPass):
             self._sweep_block_links([block], fragment_map)
         for block in doc.front_matter:
             self._sweep_block_links([block], fragment_map)
+        for footnote in doc.footnotes:
+            self._sweep_block_links(list(footnote.blocks), fragment_map)
         for section in doc.sections:
             self._sweep_section_links(section, fragment_map)
 
@@ -368,6 +381,11 @@ class NumberingPass(IRPass):
             claim(block)
             for descendant in iter_block_descendants(block):
                 claim(descendant)
+        for footnote in doc.footnotes:
+            for block in footnote.blocks:
+                claim(block)
+                for descendant in iter_block_descendants(block):
+                    claim(descendant)
         for section in doc.sections:
             self._walk_sections(section, claim)
 
@@ -415,6 +433,8 @@ class NumberingPass(IRPass):
             self._sweep_blocks([block])
         for block in doc.abstract:
             self._sweep_blocks([block])
+        for footnote in doc.footnotes:
+            self._sweep_blocks(list(footnote.blocks))
         for section in doc.sections:
             self._sweep_section(section)
 

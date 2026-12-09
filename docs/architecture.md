@@ -1,6 +1,6 @@
 # arxiv2md-beta 架构
 
-> 状态反映 2026-11-11 四批次代码审计（死代码清理 / 18 项 bug 修复 / 去重重构 / 大文件拆分）与随后的包组织重构（按数据流分层：`sources/`、`web/` 顶级包、`ingestion`/`output` 内部分包）之后，全部事实核对自当前源码。变更史见 `CHANGELOG.md`。
+> 状态反映 2026-12-09 全项目审计（IR 遍历/发射、builder、管线、基础设施、测试与文档）之后的事实核对；更早的包组织重构见 `CHANGELOG.md`。
 
 ## 设计主导思想
 
@@ -42,17 +42,19 @@ IR 三层              ir/builders → ir/transforms → ir/emitters（ir/{docum
 ### 包间依赖（实测，无环）
 
 ```
-cli       → ingestion, web, citations, images, network, output, config, sources, utils
-ingestion → sources, ir, network, output, images, config, utils
-web       → network, output, utils
-ir        → sources（前端桥，见下）, config, utils
-sources   → network, config, utils
-output    → config, utils
-network   → config, utils
-images    → sources, config, utils
+cli       → ingestion, web, citations, images, network, output, config, sources, utils, params, exceptions
+ingestion → sources, ir, network, output, images, config, utils, contracts, params, exceptions
+web       → network, output, utils, params, exceptions
+ir        → sources（前端桥，见下）, config, utils, contracts, exceptions
+sources   → network, config, utils, contracts, exceptions
+output    → config, utils, exceptions
+network   → config, utils, exceptions
+images    → config, contracts, utils, exceptions
 citations → network, utils
-config    → exceptions
 utils     → config
+config    → exceptions
+contracts → （仅父层导入；跨层数据契约 ParsedArxivHtml / TexSourceInfo / HtmlCompletenessIssue）
+params    → config, output（CLI 与 ingestion 共享的参数对象）
 ```
 
 方向即数据流：入口 → 编排 → （取源 → 源适配 → IR → 输出）。新增包间依赖前先对照此图。
@@ -126,7 +128,7 @@ CPU 密集步骤经 `asyncio.to_thread` 卸载，batch 模式下事件循环可�
 - `html.py::HTMLBuilder`：消费 `ParsedArxivHtml`（契约在 `contracts.py`），直接复用解析结果避免二次 BS4 解析。
 - `latex.py::LaTeXBuilder`：调 pypandoc 转 Pandoc AST 再映射到 IR。
 - 共享纯函数模块（两 builder 复用）：`_algorithm.py`（算法伪代码 keyword/嵌套分组）、`_display_split.py`（段落在 display-math 处拆分）、`_html_extract.py`（math/table/listing 通用抽取）、`_math_norm.py`（math LaTeX 规范化正则）、`_shared.py`（bib-ref 等共享正则）、`_table_spans.py`（表格 span）。
-- `ir/resolvers/images.py::ImageResolver`：构建期的纯路径查找器，多策略回退 exact → stem → index → path_map。
+- `ir/resolvers.py::ImageResolver`：构建期的纯路径查找器，多策略回退 exact → stem → index → path_map。
 
 ### 2. Transform（中端，`ir/transforms/`）
 
@@ -151,7 +153,6 @@ HTML/LaTeX 共用:
 
 - `markdown.py::MarkdownEmitter`：`DocumentIR` → GitHub-flavored Markdown。构造接 `linked_citations` / `remove_inline_citations`；脚注渲染为文末标准 `[^N]:` 定义（`DocumentIR.footnotes`）；链接/图片语法转义、表格单元格 `<br>`、上下标 `<sup>`/`<sub>`；未知 Block/Inline 类型 `raise EmitterError`（不静默丢）。
 - `json_emitter.py::JsonEmitter`：`paper.{meta,document,assets,graph}.json`，`SCHEMA_VERSION` 单一源（`json_emitter.py` 模块常量，当前 `"2.0"`）。`paper.bib.json` 已删除（曾恒为空占位；参考文献内容在拆分后的 References Markdown 里）。
-- `PlainTextEmitter`：纯文本（token 计数 / 搜索），同样 fail-fast。
 - `escapes.py`：Markdown 转义共享。
 
 ## IR 数据模型
@@ -221,13 +222,23 @@ src 内 0 裸 `raise ValueError/RuntimeError`。`cli/app.py::_handle_command_err
 
 合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile（`environments/*.yml`，由 `app.environment` 选择）> 默认 YAML**。`config/loader.py` 手写 `deep_merge`（列表替换不合并）。`IngestionOrchestrator.__init__(params, settings=None)` 支持注入。
 
+## 产物健康检查（两层，均非致命）
+
+字节/token 数的 stub 门（`output/quality_gate.py`）只能判断「是不是空/太短」，判断不了「是不是残缺」。两层结构检测把「转换成功但产物退化」变成可告警、可审计的事实：
+
+- **源侧截断**：`sources/html/completeness.py::detect_html_completeness` 在写 Markdown 前识别 LaTeXML 静默截断签名（正文泄漏 `\newtcbox` / `\definecolor` 等原始宏 + 节数异常少）。`--html-incomplete {warn,fallback,ignore}` 决定只告警、自动改用 TeX 源，或忽略。
+- **产物侧体检**：`detect_markdown_structure_issues()` 在落盘前扫描最终 Markdown：原始表格单元、缺失本地图片、残留 TeX 宏、压行/粘连标题、破损数学、泄漏的结构化 HTML（`<dl>/<div>/<svg>/...`，有意保留的 grid `<table>/<img>` 除外）。发现走 `IngestionResult.warnings` → 日志 + CLI Summary，并写入 `paper.manifest.json` 的 `warnings` / `degraded`；退出码不变。
+
 ## 关键设计约束
 
 - **IR 层不接触格式特定源**：Builder 封装 BS4/Pandoc，Transform 纯 IR，Emitter 走 IR 不回 parse。
-- **未知节点类型不静默丢弃**：`MarkdownEmitter` / `PlainTextEmitter` 对未处理类型 `raise EmitterError`。
+- **未知节点类型不静默丢弃**：`MarkdownEmitter` 对未处理类型 `raise EmitterError`（JSON emitter 直接序列化 pydantic 模型）。
 - **`build_default_pipeline` 是唯一管线来源**；pass 顺序敏感，见上文各条依赖关系。
 - **编号与锚点单一来源**：`NumberingPass`（builder 只保留 caption 提取值）。
 - **后处理单次单层**：emission 层 `finalize_markdown`；CLI finalize 不再后处理。
+- **命名方案显式传递**：`create_paper_output_dir(..., naming_scheme=...)` 由调用方传入；目录名与文件名共用同一方案，不在两层各自回退 settings。
+- **IR 子节点表守卫**：`ir/visitor.py::_CHILD_SPECS` 与 pydantic 字段由 `tests/ir/test_visitor.py` 反射对账；新增可递归字段漏登记即测试失败。
+- **包间依赖守卫**：`tests/test_architecture_deps.py` 解析真实 import，断言无环、低层不倒置依赖高层。
 - **重试语义单一来源**：`network/retry.py`；「确认 404」与「重试耗尽」用哨兵区分，负缓存只吃前者。
 - **`SCHEMA_VERSION` 单一源**：`ir/emitters/json_emitter.py` 模块常量（唯一消费者即 emitter 自身）。
 - **版本号单一源**：pyproject `version`，运行时 `importlib.metadata` 解析（守护测试 `test_version_single_sourced`）。

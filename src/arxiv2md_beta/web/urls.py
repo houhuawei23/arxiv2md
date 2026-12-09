@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from urllib.parse import urldefrag
+from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
 
 from arxiv2md_beta.exceptions import UserInputError
 
@@ -69,15 +69,30 @@ def parse_web_input(input_text: str, kind: str | None = None) -> WebQuery:
     return WebQuery(url=text, kind=detected)
 
 
+# Signed/share URLs carry credentials in the query string. The identity is
+# persisted in ``.arxiv2md-paper`` inside the output directory, so keeping
+# ``?token=...`` there leaked a live secret into the product tree.
+_SENSITIVE_QUERY_KEYS = frozenset(
+    {"token", "access_token", "auth", "key", "api_key", "apikey", "secret", "signature", "sig", "sn"}
+)
+
+
 def identity_for_web_url(url: str) -> str:
     """Canonical identity written to ``.arxiv2md-paper`` for web inputs.
 
     Fragments (#anchors) never change content and trailing slashes are
     normalized so the idempotency pre-check treats them as the same article.
-    Query strings are kept — WeChat short links carry the whole article id in
-    the path, but generic blogs may paginate via query params.
+    Query strings are kept except for credential-bearing parameters (token,
+    key, signature, ...); non-sensitive params still distinguish paginated
+    pages.
     """
     without_fragment = urldefrag(url.strip())[0]
+    parts = urlsplit(without_fragment)
+    if parts.query:
+        kept = [
+            (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() not in _SENSITIVE_QUERY_KEYS
+        ]
+        without_fragment = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), ""))
     return without_fragment[:-1] if without_fragment.endswith("/") else without_fragment
 
 

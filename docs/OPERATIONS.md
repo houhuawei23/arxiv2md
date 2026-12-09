@@ -32,7 +32,7 @@ uv tool install --force --editable --with playwright <repo>
 ```bash
 uv tool install --force --editable \
   --with playwright --with pypandoc --with TexSoup \
-  /home/hhw/workspace/60_Scripts/academic/arxiv2md-beta
+  /home/hhw/workspace/60_Scripts/projects/arxiv2md-beta
 ```
 
 ### 3. playwright 的浏览器二进制：系统 Chrome 即可，无需 `playwright install chromium`
@@ -61,12 +61,12 @@ cd /tmp && arxiv2md-beta convert "https://zhuanlan.zhihu.com/p/20652273139738257
 
 ```bash
 # 1. 开发环境
-cd /home/hhw/workspace/60_Scripts/academic/arxiv2md-beta
+cd /home/hhw/workspace/60_Scripts/projects/arxiv2md-beta
 uv sync --extra browser --extra latex && uv run pytest tests/ -q
 
 # 2. 用户级安装（教训 2：--with 清单要全）
 uv tool install --force --editable --with playwright --with pypandoc --with TexSoup \
-  /home/hhw/workspace/60_Scripts/academic/arxiv2md-beta
+  /home/hhw/workspace/60_Scripts/projects/arxiv2md-beta
 
 # 3. 冒烟验证（上面第 5 条的命令）
 ```

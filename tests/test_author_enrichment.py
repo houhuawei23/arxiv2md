@@ -75,6 +75,46 @@ def test_merge_openalex_into_authors_sets_affiliations_and_orcid() -> None:
     assert authors[0].get("affiliations") == ["OpenAlex Lab"]
 
 
+def test_merge_openalex_does_not_conflate_same_surname_authors() -> None:
+    """Two different authors sharing a surname must not share ORCID/affiliation.
+
+    ``names_match`` used to return True on the shared last name alone, and the
+    merge took the first matching authorship — both authors got that person's
+    profile data, silently, in paper.yml.
+    """
+    authors = [{"name": "John Smith"}, {"name": "Jane Smith"}]
+    work = {
+        "authorships": [
+            {
+                "author": {"display_name": "John Smith", "orcid": "https://orcid.org/0000-0001-1111-1111"},
+                "institutions": [{"display_name": "University A"}],
+            },
+            {
+                "author": {"display_name": "Jane Smith", "orcid": "https://orcid.org/0000-0002-2222-2222"},
+                "institutions": [{"display_name": "University B"}],
+            },
+        ]
+    }
+    _merge_openalex_into_authors(authors, work)
+    assert authors[0]["orcid"] == "0000-0001-1111-1111"
+    assert authors[1]["orcid"] == "0000-0002-2222-2222"
+    assert authors[0]["_openalex_affiliations"] == ["University A"]
+    assert authors[1]["_openalex_affiliations"] == ["University B"]
+
+
+def test_names_match_requires_compatible_given_names() -> None:
+    from arxiv2md_beta.utils.text import names_match
+
+    assert names_match("John Smith", "John Smith")
+    assert names_match("J. Smith", "John Smith")
+    assert names_match("Alex Smith", "Alexander Smith")  # prefix
+    assert names_match("Smith, John", "John Smith")
+    assert names_match("Smith", "John Smith")  # one side has no given name
+    assert not names_match("John Smith", "Jane Smith")
+    assert not names_match("Wei Zhang", "Lei Zhang")
+    assert not names_match("", "John Smith")
+
+
 def test_openalex_gap_fill_never_overrides_paper_exact_affiliations() -> None:
     authors = [
         {"name": "Jane Doe", "affiliations": ["TeX University"]},

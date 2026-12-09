@@ -1145,3 +1145,41 @@ class TestSpanAnchorHandling:
         out = builder._inline_from_pandoc(self.SPAN)
         assert all(getattr(il, "type", "") != "raw_inline" for il in out)
         assert out[0].text == "linked text"
+
+
+class TestDescriptionListAndPandocHostileMacros:
+    def test_definition_list_content_survives(self):
+        tex = r"""\documentclass{article}
+\begin{document}
+\begin{description}
+\item[Term] Definition body.
+\end{description}
+\end{document}"""
+        doc = LaTeXBuilder().build(tex, arxiv_id="test")
+        md = MarkdownEmitter().emit(doc)
+        assert "Term" in md
+        assert "Definition body" in md
+        assert "unhandled pandoc block: DefinitionList" not in md
+
+    def test_hostile_style_macro_dropped_and_delimited_def_rewritten(self):
+        from arxiv2md_beta.ir.builders.latex import _sanitize_tex_for_pandoc
+
+        tex = r"""\newtcolorbox{promptbox}[1]{promptstyle, title={#1}}
+\def\tabletextdelta#1#2\relax{#1 & #2}
+Body text.
+"""
+        out = _sanitize_tex_for_pandoc(tex)
+        assert "newtcolorbox" not in out
+        assert "\\newcommand{\\tabletextdelta}[2]" in out
+        assert "Body text." in out
+
+    def test_commented_bibitem_does_not_shift_numbers(self):
+        tex = r"""\begin{thebibliography}{9}
+% \bibitem{dead} removed
+\bibitem{a} A.
+\bibitem{b} B.
+\end{thebibliography}"""
+        mapping = LaTeXBuilder._extract_bibitem_numbers(tex)
+        assert mapping["a"] == 1
+        assert mapping["b"] == 2
+        assert "dead" not in mapping

@@ -13,12 +13,34 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field
 
-if TYPE_CHECKING:
-    from arxiv2md_beta.sources.html.completeness import HtmlCompletenessIssue
+
+@dataclass(frozen=True)
+class HtmlCompletenessIssue:
+    """Structured finding from the HTML truncation detector.
+
+    Lives here (not in ``sources/html/completeness.py``) so the down-layer
+    ``ParsedArxivHtml`` contract does not import upward: the detector lives in
+    ``sources`` and consumes the type from here.
+
+    Attributes:
+        signals: Machine-readable signal tags (``raw_tex_macro_dump:...``,
+            ``many_raw_tex_commands``, ``very_few_sections:N``).
+        section_count: Number of top-level sections the parser found.
+        last_section: Title of the last parsed section (diagnostic).
+        macro_sample: First visible text chunk containing a raw TeX command.
+        confidence: ``"high"`` when an unmistakable macro leak was seen,
+            ``"medium"`` when only a cluster of generic commands was seen.
+    """
+
+    signals: tuple[str, ...]
+    section_count: int
+    last_section: str | None
+    macro_sample: str | None
+    confidence: str  # "high" | "medium"
 
 
 class SectionNode(BaseModel):

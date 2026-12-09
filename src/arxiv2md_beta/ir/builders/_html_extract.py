@@ -48,6 +48,9 @@ from arxiv2md_beta.utils.html_attrs import classes as css_classes
 # bare ``ltx_equation`` alternative already matches every string the longer
 # name would — no separate ``ltx_equationgroup`` alternative needed.
 _EQUATION_TABLE_RE = re.compile(r"ltx_eqn_align|ltx_eqn_table|ltx_equation")
+# TeX glue primitives are spacing-only; KaTeX rejects them as undefined
+# control sequences ("\vskip-1.99pt \tag{1}").
+_GLUE_IN_MATH_RE = re.compile(r"\\(?:v|h|m)skip(?:\s*\{[^{}]*\})?")
 _FIGURE_CAPTION_RE = re.compile(r"Figure\s+(\d+)", re.I)
 _TABLE_CAPTION_RE = re.compile(r"Table\s+(\d+)", re.I)
 _ARXIV_FRAGMENT_RE = re.compile(r"#[A-Za-z]")
@@ -250,6 +253,9 @@ def _normalize_math_latex(latex: str) -> str:
     # MathJax line-wrap markers: a trailing '%' continues a wrapped line and
     # leaves stray fragments like '{% \bf Z}' or '% }\text{or}'.
     latex = MATH_COMMENT_RE.sub(" ", latex)
+    # Spacing glue from the annotation (\vskip/\hskip/\mskip) is a no-op in
+    # Markdown math and an undefined control sequence in KaTeX.
+    latex = _GLUE_IN_MATH_RE.sub(" ", latex)
     # Replace literal newlines/tabs with spaces, then collapse runs of spaces.
     latex = MATH_LINEBREAK_RE.sub(" ", latex)
     latex = MULTI_SPACE_RE.sub(" ", latex)

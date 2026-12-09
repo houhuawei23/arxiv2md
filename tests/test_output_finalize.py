@@ -391,3 +391,12 @@ async def test_pdf_fallback_output_swallows_failed_pdf_download(tmp_path: Path) 
     manifest = read_paper_manifest(paper_output_dir)
     assert manifest is not None
     assert manifest["status"] == "pdf_fallback"
+
+
+def test_create_paper_output_dir_honours_naming_scheme(tmp_path: Path) -> None:
+    from arxiv2md_beta.output.layout import create_paper_output_dir
+
+    classic = create_paper_output_dir(tmp_path, "20250120", "A Paper", identity="id-classic", naming_scheme="classic")
+    arxiv_ym = create_paper_output_dir(tmp_path, "20250120", "A Paper", identity="id-ym", naming_scheme="arxiv-ym")
+    assert classic.name == "20250120-Arxiv-A-Paper"
+    assert arxiv_ym.name == "202501-Arxiv-A-Paper"

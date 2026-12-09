@@ -32,6 +32,9 @@
 - 统一重试在 `network/retry.py`；「确认 404」与「重试耗尽」用哨兵区分，Crossref 负缓存只吃前者；缓存基于 mtime TTL（`network/download.py::is_cache_fresh`）。
 - 后处理单次单层：`output/markdown/postprocess.py::finalize_markdown` 在 emission 层应用一次，CLI 层不重复。
 - Pass 就地变异 `DocumentIR` 且非纯函数，每文档只跑一次；需保留原貌时先 `deepcopy`。未知 IR 节点类型必须 raise（`EmitterError`），不静默丢弃。
+- **IR 子节点单一来源**：遍历/收集一律走 `ir/visitor.py`（`walk` / `iter_block_descendants` / `iter_inline_lists` / `_CHILD_SPECS`），禁止再手写仅覆盖 `doc.sections` 的递归。新增或修改 IR 模型的可递归字段，必须在同一提交内同步 `_CHILD_SPECS`；`tests/ir/test_visitor.py` 会按 pydantic 字段反射对账，漏登记即失败。
+- **命名方案显式传递**：`create_paper_output_dir(..., naming_scheme=...)` 由调用方传入，目录名与文件名共用同一值；禁止在目录层与文件层各自回退 settings 默认值。
+- **包间依赖可执行守卫**：新增包间 import 后必须通过 `tests/test_architecture_deps.py`（无环、低层不倒置依赖高层）；依赖图与 `docs/architecture.md` 同步。
 - 配置合并优先级：**命令行 > 环境变量（`ARXIV2MD_BETA_` 前缀、`__` 嵌套）> 用户 YAML（`--config` / `ARXIV2MD_BETA_CONFIG_PATH`）> 环境 profile > 默认 YAML**。旧版扁平环境变量名已不支持。
 
 ## 三、流程
@@ -46,6 +49,7 @@
 - 集成测试若未关 `use_cache` 可能命中 `~/.cache/arxiv2md-beta` 真实缓存从而绕过 `respx` mock；相关用例对 `fetch_arxiv_html` 用 `use_cache=False`。
 - 静态门禁：`ruff check` / `ruff format --check` / `mypy`；`git config core.hooksPath .githooks` 启用提交门禁（gitleaks + pre-commit + ruff + mypy）。hooksPath 不随仓库分发，新 clone 后需手动执行一次。
 - 发版：只在 `pyproject.toml` 改 version → `uv sync` → 重装用户级（详见 `docs/OPERATIONS.md`）；`CHANGELOG.md` 记录用户可见变更。
+- 结构防线（随缺陷类型固化）：`tests/ir/test_visitor.py`（IR 字段对账）、`tests/test_architecture_deps.py`（依赖无环/分层）、`tests/test_markdown_structure.py`（产物裸 HTML/缺失图/残留宏等）、`tests/ir/builders/test_html_builder.py`（未识别标签不得裸露为 RawBlock）。修一类缺陷时优先补一条该类不变式测试，而非只补单点用例。
 
 ## 四、边界与禁令
 

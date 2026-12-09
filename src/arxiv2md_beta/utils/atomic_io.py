@@ -48,6 +48,27 @@ def atomic_write_text_sync(
         raise
 
 
+def atomic_write_bytes_sync(
+    path: Path,
+    content: bytes,
+    *,
+    fsync: bool = False,
+) -> None:
+    """Synchronously write *content* bytes to *path* via a ``.part`` sibling rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = _part_path(path)
+    try:
+        with open(tmp_path, "wb") as f:
+            f.write(content)
+            if fsync:
+                f.flush()
+                os.fsync(f.fileno())
+        tmp_path.replace(path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 async def atomic_write_text(
     path: Path,
     content: str,

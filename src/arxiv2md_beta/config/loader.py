@@ -89,6 +89,11 @@ def env_overlay_from_os() -> dict[str, Any]:
             rest = rest[1:]
         if not rest:
             continue
+        # ARXIV2MD_BETA_CONFIG_PATH selects the config file; it is consumed by
+        # load_settings, not a config key. Treating it as one produced an
+        # "Unknown configuration key" warning on every run.
+        if rest.upper() == "CONFIG_PATH":
+            continue
         parts = [p.lower() for p in rest.split("__")]
         if not parts:
             continue
@@ -259,13 +264,26 @@ def load_settings(
         or "development"
     )
 
+    user_raw: dict[str, Any] | None = None
+    if user_path is not None:
+        user_raw = _read_path(user_path)
+        _warn_unknown_keys(user_raw)
+        # A user YAML that sets app.environment selects its profile too;
+        # previously only env vars / CLI did, so `config show` reported
+        # environment: test while the production profile stayed in effect.
+        env_name = (
+            environment
+            or os.getenv("ARXIV2MD_BETA_APP__ENVIRONMENT")
+            or (user_raw.get("app") or {}).get("environment")
+            or (merged.get("app") or {}).get("environment")
+            or "development"
+        )
+
     prof_raw = _try_read_resource("arxiv2md_beta.config", f"environments/{env_name}.yml")
     if prof_raw is not None:
         merged = deep_merge(merged, _load_yaml_bytes(prof_raw))
 
-    if user_path is not None:
-        user_raw = _read_path(user_path)
-        _warn_unknown_keys(user_raw)
+    if user_raw is not None:
         merged = deep_merge(merged, user_raw)
 
     # Env wins over all YAML (init kwargs previously blocked pydantic-settings env).

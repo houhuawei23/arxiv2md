@@ -27,7 +27,7 @@ def determine_output_dir(output: str | None, settings: AppSettings | None = None
     ``~`` directory relative to the cwd.
     """
     s = settings or get_settings()
-    if output:
+    if output and output.strip():
         return Path(output).expanduser()
     if output is not None:
         # "" or "  " fell back to the default completely silently — almost
@@ -136,6 +136,10 @@ def build_output_basename(
     safe_title = sanitize_title_for_filesystem(
         title or on.default_unknown_title, max_length=max_title_length, settings=s
     )
+    if not safe_title:
+        # Emoji/punctuation-only titles sanitize to "": the composed name was
+        # "202606-Arxiv-" (trailing hyphen) instead of a usable placeholder.
+        safe_title = sanitize_title_for_filesystem(on.default_unknown_title, settings=s)
 
     basename = _compose_basename(scheme, date_str, safe_source, safe_short, safe_title)
 
@@ -174,10 +178,17 @@ def create_paper_output_dir(
     *,
     settings: AppSettings | None = None,
     identity: str | None = None,
+    naming_scheme: str | None = None,
 ) -> Path:
-    """Create output directory for paper with format [date]-[source]-[short]-[title]."""
+    """Create output directory for paper with the configured naming scheme.
+
+    ``naming_scheme`` must come from the caller's resolved params: the CLI flag
+    used to reach only the *file* naming inside persistence, so
+    ``--naming-scheme classic`` still produced an ``arxiv-ym`` directory
+    (silently ignoring the flag for the most visible artifact).
+    """
     s = settings or get_settings()
-    dir_name = build_output_basename(submission_date, title, source, short, settings=s)
+    dir_name = build_output_basename(submission_date, title, source, short, settings=s, naming_scheme=naming_scheme)
     return _claim_paper_output_dir(base_output_dir, dir_name, identity)
 
 
@@ -210,8 +221,15 @@ def _claim_paper_output_dir(base_output_dir: Path, dir_name: str, identity: str 
             return output_dir
         candidate_name = f"{dir_name}-{_stable_collision_suffix(f'{identity}:{candidate_name}')}"
     # Every candidate occupied by other papers — deterministic last resort.
+    # Create it and record the marker like every other branch: returning a
+    # bare path left an unclaimed directory that idempotency could not find.
     assert identity is not None  # narrowed by every loop path taken here
-    return base_output_dir / f"{dir_name}-{_stable_collision_suffix(identity)}"
+    last = base_output_dir / f"{dir_name}-{_stable_collision_suffix(identity)}"
+    last.mkdir(parents=True, exist_ok=True)
+    marker = last / ".arxiv2md-paper"
+    if not marker.exists():
+        marker.write_text(identity + "\n", encoding="utf-8")
+    return last
 
 
 def _claim_marker(marker: Path, identity: str) -> bool:
