@@ -423,6 +423,108 @@ def _extract_table_data(
     return [], grid
 
 
+# Long verbatim blocks rendered as SVG pictures: only treat the SVG as text
+# when it actually carries a sizeable run of verbatim lines, so ordinary
+# math/diagram SVGs keep being rasterized as images.
+_SVG_TEXT_MIN_CHARS = 200
+_SVG_TEXT_MIN_LINES = 4
+_CODE_TYPOGRAPHIC_MAP = str.maketrans(
+    {"\u2019": "'", "\u2018": "`", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"}
+)
+
+
+def extract_svg_verbatim_text(svg: Tag) -> str | None:
+    """Return verbatim text embedded in an SVG ``foreignobject``, if substantial.
+
+    LaTeXML renders long ``verbatim`` / ``lstlisting`` blocks (e.g. the prompt
+    boxes in arXiv 2505.22954 Appendix C.3) as an ``svg.ltx_picture`` whose
+    glyphs are actually HTML inside ``foreignobject``. Rasterizing that SVG to
+    PNG turns a readable prompt into an unreadable image; recover the original
+    lines as a code snippet instead. Returns ``None`` for ordinary SVGs so the
+    image path stays authoritative for diagrams and math.
+    """
+    verbatim_fos = [
+        fo for fo in svg.find_all("foreignobject") if any("ltx_verbatim" in css_classes(el) for el in fo.find_all(True))
+    ]
+    if not verbatim_fos:
+        return None
+
+    lines: list[str] = []
+    for fo in verbatim_fos:
+        # Each text line is one direct ltx_p child of the minipage; nested
+        # ltx_p wrappers duplicate the same text.
+        mini = fo.find("span", class_=lambda c: c and "ltx_minipage" in c)
+        line_tags = mini.find_all("span", recursive=False) if isinstance(mini, Tag) else [fo]
+        for line_tag in line_tags:
+            if not isinstance(line_tag, Tag) or "ltx_p" not in css_classes(line_tag):
+                continue
+            nested = [p for p in line_tag.find_all("span") if "ltx_p" in css_classes(p)]
+            # The innermost ltx_p preserves the original leading spaces.
+            target = nested[-1] if nested else line_tag
+            lines.append(target.get_text().translate(_CODE_TYPOGRAPHIC_MAP).rstrip())
+
+    text = "\n".join(lines).strip("\n")
+    if len(text) < _SVG_TEXT_MIN_CHARS or text.count("\n") < _SVG_TEXT_MIN_LINES:
+        return None
+    return text
+
+
+def _extract_span_table_data(
+    tabular: Tag,
+    tag_to_inlines: Callable[[Tag], list[InlineUnion]],
+) -> tuple[list[list[InlineUnion]], list[list[list[InlineUnion]]]]:
+    """Extract headers/rows from a LaTeXML span-based ``ltx_tabular``.
+
+    LaTeXML sometimes lays a table out entirely with ``<span>`` elements
+    (``ltx_tabular`` / ``ltx_thead`` / ``ltx_tr`` / ``ltx_td``) instead of real
+    ``<table>/<tr>/<td>`` tags — e.g. Tables 1–2 of arXiv 2505.22954. Without
+    this branch such a table falls through the figure path and is emitted as a
+    flat run of concatenated text. Share the span-expansion machinery with
+    :func:`_extract_table_data` so colspan/rowspan semantics stay identical.
+    """
+    raw_rows: list[RawRow] = []
+    first_row_is_header = False
+
+    def collect(container: Tag) -> int:
+        added = 0
+        for row in container.find_all("span", recursive=False):
+            row_classes = set(css_classes(row))
+            if "ltx_tr" not in row_classes:
+                continue
+            raw_cells: RawRow = [
+                (
+                    tag_to_inlines(cell),
+                    clamp_span(cell.get("colspan"), MAX_COLSPAN),
+                    clamp_span(cell.get("rowspan"), MAX_ROWSPAN),
+                )
+                for cell in row.find_all("span", recursive=False)
+                if {"ltx_td", "ltx_th"} & set(css_classes(cell))
+            ]
+            if raw_cells:
+                raw_rows.append(raw_cells)
+                added += 1
+        return added
+
+    for section in tabular.find_all("span", recursive=False):
+        section_classes = set(css_classes(section))
+        if not {"ltx_thead", "ltx_tbody", "ltx_tfoot"} & section_classes:
+            continue
+        before = len(raw_rows)
+        collect(section)
+        if "ltx_thead" in section_classes and before == 0 and len(raw_rows) > before:
+            first_row_is_header = True
+
+    # Fallback: no thead section — use the first row as the header, matching
+    # the real-table path in _extract_table_data.
+    if not raw_rows and collect(tabular):
+        first_row_is_header = True
+
+    grid = expand_table_spans(raw_rows)
+    if first_row_is_header and grid:
+        return grid[0], grid[1:]
+    return [], grid
+
+
 def _is_ltx_listing_container(tag: Tag) -> bool:
     """Outer ``div.ltx_listing`` (not ``ltx_listingline`` rows)."""
     if tag.name != "div":

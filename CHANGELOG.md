@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed（2026-12-13：DGM 论文 HTML 解析回归）
+
+- `figure.ltx_table` 内以 `span.ltx_tabular` / `ltx_tr` / `ltx_td` 排版的表格（arXiv 2505.22954 表 1–2）不再展平成一行长文本，现构建为 TableIR 并输出管道表格；沿用既有 span 展开逻辑，colspan / rowspan 语义不变。
+- 含长段 verbatim 文本的 `svg.ltx_picture`（如附录 C.3 Self-Improve Prompt）不再栅格化为 PNG：从 `foreignobject` 还原原文（保留缩进、规范化排版引号）输出为 Markdown 代码块；短 SVG 仍按图片处理。
+- 算法伪代码题注的结构标签尾随空格不再丢失（`Algorithm 1Darwin` → `Algorithm 1 Darwin`）；`for` / `foreach` / `if` 关键字即使在加粗 span 内也参与嵌套判定，`end foreach` 正确闭合，缩进层级恢复。
+- 测试基线 1083 passed / 4 skipped。
+
 ### Fixed（2026-12-09 第三批：静默失败消除）
 
 上一轮审计确认、本轮修复的「不报错但结果不对」类问题：

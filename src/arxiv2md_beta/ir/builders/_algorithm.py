@@ -8,6 +8,7 @@ HTMLBuilder 使用的算法伪代码纯函数：不含 builder 状态、不做�
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from bs4 import Tag
 
@@ -73,18 +74,39 @@ def _trim_inline_edges(inlines: list) -> list:
 
 # Pseudocode keywords that open a nesting level ("for all ..." counts: the
 # first word decides). Closers must be checked before openers ("end for").
-_ALGO_LIST_OPENERS = frozenset({"while", "for", "if", "loop", "function"})
-_ALGO_LIST_CLOSERS = ("end while", "end for", "end if", "end loop", "end function")
+# "foreach" is a distinct algorithmic keyword (arXiv 2505.22954 algorithms 1–3).
+_ALGO_LIST_OPENERS = frozenset({"while", "for", "foreach", "if", "loop", "function"})
+_ALGO_LIST_CLOSERS = (
+    "end while",
+    "end for",
+    "end foreach",
+    "end if",
+    "end loop",
+    "end function",
+)
+
+
+def _iter_step_text(inlines: list) -> Iterator[str]:
+    """Yield the text of every inline, looking inside emphasis wrappers.
+
+    LaTeXML renders algorithmic keywords as ``<span class="ltx_font_bold">``,
+    which the builder turns into ``EmphasisIR``; a top-level-only scan misses
+    ``for``/``foreach``/``if`` entirely and flattens the whole algorithm.
+    """
+    for il in inlines:
+        il_type = getattr(il, "type", "")
+        if il_type == "text":
+            yield il.text
+        elif il_type == "emphasis":
+            yield from _iter_step_text(getattr(il, "inlines", []))
 
 
 def _step_list_kind(step: BlockUnion) -> str:
     """Classify a pseudocode line as ``opener``/``closer``/``plain`` for nesting."""
     if getattr(step, "type", "") != "paragraph":
         return "plain"
-    for il in getattr(step, "inlines", []):
-        if getattr(il, "type", "") != "text":
-            continue
-        text = il.text.strip().lower()
+    for text in _iter_step_text(getattr(step, "inlines", [])):
+        text = text.strip().lower()
         if not text:
             continue
         if text.startswith(_ALGO_LIST_CLOSERS):

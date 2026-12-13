@@ -48,6 +48,7 @@ from arxiv2md_beta.ir.builders._html_extract import (
     _extract_figure_id,
     _extract_listing_language,
     _extract_math_latex,
+    _extract_span_table_data,
     _extract_table_data,
     _extract_table_id,
     _graphic_src,
@@ -61,6 +62,7 @@ from arxiv2md_beta.ir.builders._html_extract import (
     _normalize_math_latex,
     _substitute_picture_boxes,
     _svg_foreignobject_latex,
+    extract_svg_verbatim_text,
 )
 from arxiv2md_beta.ir.builders._shared import TAG_RE
 from arxiv2md_beta.ir.builders.base import IRBuilder
@@ -404,6 +406,13 @@ class HTMLBuilder(IRBuilder):
             if id(tag) in self._consumed_svg_ids or self._claimed_by_caption_only_figure(tag):
                 return None
             if "ltx_picture" in classes and tag.find_parent("svg") is None:
+                # Long verbatim blocks rendered as SVG (prompt boxes, code
+                # listings) keep their text in foreignobject HTML. Rasterizing
+                # them would turn readable text into an image — emit a code
+                # block instead (arXiv 2505.22954 Appendix C.3).
+                verbatim_text = extract_svg_verbatim_text(tag)
+                if verbatim_text is not None:
+                    return CodeIR(text=verbatim_text)
                 return FigureIR(
                     images=[ImageRefIR(src=self._register_svg_asset(tag), alt="")],
                     label=attr_optional(tag, "id"),
@@ -638,9 +647,21 @@ class HTMLBuilder(IRBuilder):
                 else:
                     result = self._tag_to_inlines(tag)
                 # Drop the tag's own edge whitespace nodes ("<span>Algorithm 1</span> ");
-                # content-bearing edges like "Table 2: " keep their boundary space.
-                while result and isinstance(result[-1], TextIR) and not result[-1].text.strip():
-                    result = result[:-1]
+                # content-bearing edges like "Table 2: " keep their boundary
+                # space. But when the tag is followed by sibling content in its
+                # parent (figcaption "<span>Algorithm 1</span> Darwin Gödel
+                # Machine"), the trailing whitespace is the only word separator
+                # — keep one space so the caption does not read "1Darwin"
+                # (arXiv 2505.22954 algorithms 1–3).
+                sibling = tag.next_sibling
+                followed_by_text = (isinstance(sibling, NavigableString) and bool(sibling.strip())) or (
+                    isinstance(sibling, Tag) and bool(sibling.get_text(strip=True))
+                )
+                if followed_by_text and result and isinstance(result[-1], TextIR) and not result[-1].text.strip():
+                    result[-1] = TextIR(text=" ")
+                else:
+                    while result and isinstance(result[-1], TextIR) and not result[-1].text.strip():
+                        result = result[:-1]
                 while result and isinstance(result[0], TextIR) and not result[0].text.strip():
                     result = result[1:]
                 return result
@@ -901,6 +922,20 @@ class HTMLBuilder(IRBuilder):
                     figure_caption_text=caption_text,
                     figure_label=tag_id,
                 )
+            # LaTeXML may lay the table out with span.ltx_tabular instead of
+            # <table> (arXiv 2505.22954, Tables 1–2). Build a real TableIR so
+            # the emitter renders a pipe table rather than a flattened line.
+            tabular = tag.find("span", class_=lambda c: c and "ltx_tabular" in c)
+            if isinstance(tabular, Tag):
+                span_headers, span_rows = _extract_span_table_data(tabular, self._tag_to_inlines)
+                if span_headers or span_rows:
+                    return TableIR(
+                        table_id=_extract_table_id(caption_text),
+                        headers=span_headers,
+                        rows=span_rows,
+                        caption=caption,
+                        label=tag_id,
+                    )
 
         # Image figure (default) — resolve local image paths
         # Inline SVG: no file I/O here. Every svg goes through the single
@@ -921,6 +956,13 @@ class HTMLBuilder(IRBuilder):
         # multi-panel pictures embed marker sub-svgs); registering them
         # separately rasterized 4pt decorative fragments into junk images.
         imgs = [t for t in imgs if t.name != "svg" or t.find_parent("svg") is None]
+        # A verbatim text block can be wrapped in a figure too; keep it as a
+        # code snippet rather than registering a PNG asset for its glyphs.
+        for img in imgs:
+            if img.name == "svg":
+                verbatim_text = extract_svg_verbatim_text(img)
+                if verbatim_text is not None:
+                    return CodeIR(text=verbatim_text)
         svg_srcs: dict[int, str] = {id(t): self._register_svg_asset(t) for t in imgs if t.name == "svg"}
         # ar5iv sometimes renders a table as a vector <svg> inside
         # <figure class="ltx_table"> with no <table> and no <img>. With nothing

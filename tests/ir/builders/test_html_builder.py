@@ -1479,3 +1479,127 @@ def test_vector_table_figure_caption_only_stays_dropped(builder):
         arxiv_id="test",
     )
     assert doc.sections == []
+
+
+class TestSpanBasedTable:
+    """LaTeXML may lay a table out with span.ltx_tabular instead of <table>."""
+
+    SPAN_TABLE_HTML = (
+        '<figure class="ltx_table" id="A1.T1">'
+        '<figcaption class="ltx_caption ltx_centering">'
+        '<span class="ltx_tag ltx_tag_table">Table 1: </span>Comparison of methods.'
+        "</figcaption>"
+        '<p class="ltx_p ltx_align_center">'
+        '<span class="ltx_tabular ltx_guessed_headers ltx_align_middle">'
+        '<span class="ltx_thead"><span class="ltx_tr">'
+        '<span class="ltx_td ltx_th ltx_th_column"><span class="ltx_text ltx_font_bold">Method</span></span>'
+        '<span class="ltx_td ltx_th ltx_th_column"><span class="ltx_text ltx_font_bold">Score</span></span>'
+        "</span></span>"
+        '<span class="ltx_tbody">'
+        '<span class="ltx_tr"><span class="ltx_td">Baseline</span><span class="ltx_td">10%</span></span>'
+        '<span class="ltx_tr"><span class="ltx_td">Ours</span><span class="ltx_td">20%</span></span>'
+        "</span></span></p></figure>"
+    )
+
+    def test_span_table_becomes_pipe_table(self, builder):
+        doc = builder.build(
+            "<article class='ltx_document'><section class='ltx_section'><h2>A</h2>"
+            + self.SPAN_TABLE_HTML
+            + "</section></article>",
+            arxiv_id="test",
+        )
+        table = next(b for b in doc.sections[0].blocks if b.type == "table")
+        assert table.table_id == "table-1"
+        assert len(table.headers) == 2
+        assert len(table.rows) == 2
+        out = MarkdownEmitter().emit(doc)
+        assert "| **Method** | **Score** |" in out
+        assert "| Ours | 20% |" in out
+        assert "> Table 1: Comparison of methods." in out
+
+
+class TestSvgVerbatimText:
+    """Long verbatim blocks rendered as SVG must become code, not images."""
+
+    @staticmethod
+    def _svg_html(lines: list[str]) -> str:
+        rendered = []
+        for line in lines:
+            inner = f'<span class="ltx_para"><span class="ltx_p">{line}</span></span>' if line else ""
+            rendered.append(
+                f'<span class="ltx_p"><span class="ltx_verbatim"><span class="ltx_parbox">{inner}</span></span></span>'
+            )
+        return (
+            '<div class="ltx_para"><svg class="ltx_picture" id="pic1">'
+            '<foreignobject><span class="ltx_foreignobject_content">'
+            '<span class="ltx_minipage">' + "".join(rendered) + "</span>"
+            "</span></foreignobject></svg></div>"
+        )
+
+    def test_long_verbatim_svg_becomes_code_block(self, builder):
+        from arxiv2md_beta.ir.assets import SvgAsset
+
+        lines = ["# Coding Agent Summary"] + [
+            f"  - item {i}: a sufficiently long prompt line to survive the text threshold" for i in range(6)
+        ]
+        doc = builder.build(
+            "<article class='ltx_document'><section class='ltx_section'><h2>C</h2>"
+            + self._svg_html(lines)
+            + "</section></article>",
+            arxiv_id="test",
+        )
+        code = [b for b in doc.sections[0].blocks if b.type == "code"]
+        assert len(code) == 1
+        assert "# Coding Agent Summary" in code[0].text
+        assert "  - item 2:" in code[0].text  # leading spaces preserved
+        assert not [a for a in doc.assets if isinstance(a, SvgAsset)]
+        out = MarkdownEmitter().emit(doc)
+        assert "```\n# Coding Agent Summary" in out
+
+    def test_small_svg_still_becomes_image(self, builder):
+        from arxiv2md_beta.ir.assets import SvgAsset
+
+        doc = builder.build(
+            "<article class='ltx_document'><section class='ltx_section'><h2>C</h2>"
+            + self._svg_html(["tiny text"])
+            + "</section></article>",
+            arxiv_id="test",
+        )
+        assert any(b.type == "figure" for b in doc.sections[0].blocks)
+        assert len([a for a in doc.assets if isinstance(a, SvgAsset)]) == 1
+
+
+class TestAlgorithmCaptionAndNesting:
+    """Algorithm captions keep their separator; bold keywords still nest."""
+
+    ALGO_HTML = (
+        '<figure class="ltx_float_algorithm" id="alg1">'
+        '<figcaption class="ltx_caption">'
+        '<span class="ltx_tag ltx_tag_float">'
+        '<span class="ltx_text ltx_font_bold">Algorithm 1</span> '
+        "</span>Darwin Gödel Machine</figcaption>"
+        '<div class="ltx_listing">'
+        '<div class="ltx_listingline"><span class="ltx_text ltx_font_bold">Input:</span> data</div>'
+        '<div class="ltx_listingline"><span class="ltx_text ltx_font_bold">for</span> i in range do</div>'
+        '<div class="ltx_listingline"><span class="ltx_text ltx_font_bold">foreach</span> x in xs do</div>'
+        '<div class="ltx_listingline"><span class="ltx_text ltx_font_bold">if</span> ok then</div>'
+        "<div class='ltx_listingline'>end if</div>"
+        "<div class='ltx_listingline'>end foreach</div>"
+        "<div class='ltx_listingline'>end for</div>"
+        "</div></figure>"
+    )
+
+    def test_caption_spacing_and_nested_steps(self, builder):
+        doc = builder.build(
+            "<article class='ltx_document'><section class='ltx_section'><h2>C</h2>"
+            + self.ALGO_HTML
+            + "</section></article>",
+            arxiv_id="test",
+        )
+        out = MarkdownEmitter().emit(doc)
+        assert "**Algorithm 1 Darwin Gödel Machine**" in out
+        assert "**Algorithm 1Darwin" not in out
+        nested_lines = [line for line in out.splitlines() if line.startswith("  - ")]
+        assert any("foreach" in line for line in nested_lines)
+        deep_lines = [line for line in out.splitlines() if line.startswith("      - ")]
+        assert any("if" in line for line in deep_lines)
